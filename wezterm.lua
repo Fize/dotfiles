@@ -18,9 +18,11 @@ local is_win = wezterm.target_triple:find('windows') ~= nil
 
 -- 修饰键：
 --   标签页 - macOS 用 Command，其他平台用 CTRL+SHIFT（与 wezterm 默认一致）
---   窗格   - 统一用 ALT，避免和标签页的 CTRL+SHIFT 组合撞键
+--   窗格   - macOS 对齐 Ghostty；其他平台保留 ALT 组合
 local tab_mod = is_mac and 'SUPER' or 'CTRL|SHIFT'
 local pane_mod = 'ALT'
+local split_mod = is_mac and 'SUPER' or pane_mod
+local pane_nav_mod = is_mac and 'SUPER|ALT' or pane_mod
 
 -- Catppuccin Mocha 调色板（用于窗口框架、标签栏与光标等细节）
 local palette = {
@@ -36,6 +38,19 @@ local palette = {
   mauve = '#cba6f7',
   peach = '#fab387',
 }
+
+-- Termius 风格标签栏配色：深色底 + 药丸形标签 + 蓝色高亮
+local termius = {
+  bar = '#151b2b',
+  tab = '#1e273b',
+  tab_hover = '#28334d',
+  active = '#32405e',
+  fg = '#8b96ad',
+  fg_active = '#e7edf7',
+  accent = '#5b9cff',
+}
+local ROUND_LEFT = '\u{e0b6}'
+local ROUND_RIGHT = '\u{e0b4}'
 
 -- ====================
 -- 配色
@@ -56,8 +71,13 @@ config.colors = {
   split = palette.surface0,
   scrollbar_thumb = palette.surface1,
   tab_bar = {
-    background = palette.crust,
-    inactive_tab_edge = palette.surface0,
+    background = termius.bar,
+    inactive_tab_edge = termius.bar,
+    active_tab = { bg_color = termius.active, fg_color = termius.fg_active, intensity = 'Bold' },
+    inactive_tab = { bg_color = termius.tab, fg_color = termius.fg },
+    inactive_tab_hover = { bg_color = termius.tab_hover, fg_color = termius.fg_active },
+    new_tab = { bg_color = termius.tab, fg_color = termius.fg },
+    new_tab_hover = { bg_color = termius.tab_hover, fg_color = termius.fg_active },
   },
 }
 
@@ -72,26 +92,34 @@ config.integrated_title_button_style = is_mac and 'MacOsNative' or 'Windows'
 config.integrated_title_button_color = 'Auto'
 config.integrated_title_buttons = { 'Hide', 'Maximize', 'Close' }
 
--- fancy tab bar（原生风格、比例字体），只有单个标签时自动隐藏
+-- macOS 红绿灯集成在标签栏中：即使只有一个标签也保留按钮区域，
+-- 避免隐藏标签栏后原生按钮覆盖终端首行；其他平台仍自动隐藏单标签栏。
 config.use_fancy_tab_bar = true
-config.hide_tab_bar_if_only_one_tab = true
+config.hide_tab_bar_if_only_one_tab = not is_mac
 config.tab_bar_at_bottom = false
 config.show_new_tab_button_in_tab_bar = true
+config.show_tab_index_in_tab_bar = false
+config.tab_max_width = 32
 
--- 标签栏 / 窗口框架配色跟随 Catppuccin
+-- 圆角端由 format-tab-title 事件绘制（见文件末尾）；
+-- 本机 20240203 使用 config.tab_bar_style.active_tab_left 会导致配置静默回退，故不用它。
+
+-- 标签栏 / 窗口框架配色跟随 Termius 标签栏，避免红绿灯区域和 tab 底色割裂
 config.window_frame = {
-  font = wezterm.font { family = 'Roboto', weight = 'Bold' },
-  font_size = 11.0,
-  active_titlebar_bg = palette.mantle,
-  inactive_titlebar_bg = palette.crust,
-  active_titlebar_fg = palette.text,
-  inactive_titlebar_fg = palette.overlay0,
-  active_titlebar_border_bottom = palette.crust,
-  inactive_titlebar_border_bottom = palette.crust,
-  button_fg = palette.subtext1,
-  button_bg = palette.mantle,
-  button_hover_fg = palette.base,
-  button_hover_bg = palette.mauve,
+  font = wezterm.font { family = 'Roboto', weight = 'Medium' },
+  -- fancy tab bar 高度 ≈ 标题字体 cell height × 1.75（无独立高度选项）。
+  -- 16 接近 Termius 的视觉高度；Medium 避免字号变大后过于粗重。正文仍是 15。
+  font_size = 16.0,
+  active_titlebar_bg = termius.bar,
+  inactive_titlebar_bg = termius.bar,
+  active_titlebar_fg = termius.fg_active,
+  inactive_titlebar_fg = termius.fg,
+  active_titlebar_border_bottom = termius.bar,
+  inactive_titlebar_border_bottom = termius.bar,
+  button_fg = termius.fg,
+  button_bg = termius.bar,
+  button_hover_fg = termius.fg_active,
+  button_hover_bg = termius.tab_hover,
 }
 
 -- 纯色背景，不启用背景图 / 模糊（wezterm 不支持 ghostty 的自定义 shader）
@@ -106,19 +134,18 @@ config.enable_scroll_bar = false
 config.initial_cols = 120
 config.initial_rows = 32
 
--- 关闭窗口时的确认行为保持 wezterm 默认（有前台进程时提示），
--- 如需直接关闭可改为 'NeverPrompt'。
--- config.window_close_confirmation = 'NeverPrompt'
+-- 关闭窗口 / 标签 / 分屏不再弹出确认（本机版本只支持 AlwaysPrompt / NeverPrompt）
+config.window_close_confirmation = 'NeverPrompt'
 
 -- ====================
 -- 字体与文本渲染
 -- ====================
 
--- 与 ghostty 相同的回退顺序：中文等宽优先，Nerd Font 兜底
+-- 与 ghostty 保持一致：Maple Mono NF CN 单字体已覆盖拉丁 + 中文 + Nerd Font 图标
+-- （CJK 严格 2:1 对齐），只额外保留 emoji 回退。
 config.font = wezterm.font_with_fallback {
-  { family = 'LXGW WenKai Mono', weight = 'Medium' },
-  { family = 'Cascadia Code NF', weight = 'Medium' },
-  'JetBrains Mono',
+  { family = 'Maple Mono NF CN', weight = 'Medium' },
+  'Apple Color Emoji',
   'Noto Color Emoji',
 }
 config.font_size = 15.0
@@ -141,8 +168,12 @@ config.cursor_blink_ease_out = 'Constant'
 -- 行为
 -- ====================
 
--- 关闭最后一个标签即退出（对应 ghostty quit-after-last-window-closed）
+-- shell 正常退出时关闭对应 pane（只影响 pane，不影响 wezterm 进程生命周期）
 config.exit_behavior = 'Close'
+-- 关闭最后一个窗口后 GUI 进程退出；pane 和里面的进程由独立的 wezterm-mux-server 保留
+-- （见下方 unix_domains）。这样再打开 WezTerm 才会走 default_gui_startup_args = { 'connect', 'unix' }，
+-- 接回原来的标签/分屏，而不是在旧 GUI 实例里新建一个 tab。
+config.quit_when_all_windows_are_closed = true
 -- 与 tmux.conf 的 history-limit 保持一致
 config.scrollback_lines = 50000
 config.audible_bell = 'Disabled'
@@ -163,8 +194,23 @@ config.automatically_reload_config = true
 config.check_for_updates = true
 -- 现代 TUI 应用需要的 kitty 键盘协议
 config.enable_kitty_keyboard = true
-config.max_fps = 120
+-- 帧率匹配显示器刷新率（避免 120fps 渲染到 60Hz 外接屏时闪烁）
+config.max_fps = 60
 config.animation_fps = 60
+
+-- 持久 mux：把 tab / pane 放进独立的 wezterm-mux-server，而不是随 GUI 进程生死的 local domain。
+-- 关闭窗口只是 detach；重开（wezterm connect unix，或正常启动 WezTerm）会恢复原有布局与进程。
+-- 注意：default_gui_startup_args 只在启动时读取，改完需重启 wezterm 才生效。
+config.unix_domains = {
+  { name = 'unix' },
+}
+config.default_gui_startup_args = { 'connect', 'unix' }
+
+-- macOS 默认 OpenGL 在 Apple Silicon + 外接 5K 屏上会整窗闪烁
+-- （wezterm#7428 / #6863），改用 WebGpu（Metal）。其他平台保留默认。
+if is_mac then
+  config.front_end = 'WebGpu'
+end
 
 -- macOS：Option 键作为 Alt 发送转义序列（对应 ghostty macos-option-as-alt = true）
 if is_mac then
@@ -177,24 +223,32 @@ end
 -- ====================
 --
 -- 标签页：Cmd（macOS）/ CTRL+SHIFT（Linux、Windows）
--- 窗格：  ALT（与标签页修饰键错开，不会互相覆盖）
+-- 窗格：  macOS 与 Ghostty 默认分屏 / 导航 / 缩放一致，其他平台用 ALT
 config.keys = {
   -- 切换标签（对应 ghostty super+left/right）
   { key = 'LeftArrow', mods = tab_mod, action = wezterm.action.ActivateTabRelative(-1) },
   { key = 'RightArrow', mods = tab_mod, action = wezterm.action.ActivateTabRelative(1) },
   -- 新建 / 关闭标签
   { key = 't', mods = tab_mod, action = wezterm.action.SpawnTab 'CurrentPaneDomain' },
-  { key = 'w', mods = tab_mod, action = wezterm.action.CloseCurrentTab { confirm = true } },
-  -- 分屏：\ 左右、- 上下（对齐 tmux.conf 的 | 与 _）
-  { key = '\\', mods = pane_mod, action = wezterm.action.SplitHorizontal { domain = 'CurrentPaneDomain' } },
-  { key = '-', mods = pane_mod, action = wezterm.action.SplitVertical { domain = 'CurrentPaneDomain' } },
-  -- 窗格导航 h/j/k/l
-  { key = 'h', mods = pane_mod, action = wezterm.action.ActivatePaneDirection 'Left' },
-  { key = 'j', mods = pane_mod, action = wezterm.action.ActivatePaneDirection 'Down' },
-  { key = 'k', mods = pane_mod, action = wezterm.action.ActivatePaneDirection 'Up' },
-  { key = 'l', mods = pane_mod, action = wezterm.action.ActivatePaneDirection 'Right' },
-  -- 窗格最大化 / 还原
-  { key = 'z', mods = pane_mod, action = wezterm.action.TogglePaneZoomState },
+  -- 关闭：只关当前分屏；退到最后一个分屏时关标签，最后一个标签时关窗口
+  -- （对齐 ghostty 的 super+w = close_surface；不弹确认）
+  { key = 'w', mods = tab_mod, action = wezterm.action.CloseCurrentPane { confirm = false } },
+  -- macOS：Cmd+D 向右分屏，Cmd+Shift+D 向下分屏（与 Ghostty 一致）
+  { key = is_mac and 'd' or '\\', mods = split_mod, action = wezterm.action.SplitHorizontal { domain = 'CurrentPaneDomain' } },
+  { key = is_mac and 'd' or '-', mods = is_mac and 'SUPER|SHIFT' or pane_mod, action = wezterm.action.SplitVertical { domain = 'CurrentPaneDomain' } },
+  -- macOS：Cmd+Option+方向键；其他平台：Alt+h/j/k/l
+  { key = is_mac and 'LeftArrow' or 'h', mods = pane_nav_mod, action = wezterm.action.ActivatePaneDirection 'Left' },
+  { key = is_mac and 'DownArrow' or 'j', mods = pane_nav_mod, action = wezterm.action.ActivatePaneDirection 'Down' },
+  { key = is_mac and 'UpArrow' or 'k', mods = pane_nav_mod, action = wezterm.action.ActivatePaneDirection 'Up' },
+  { key = is_mac and 'RightArrow' or 'l', mods = pane_nav_mod, action = wezterm.action.ActivatePaneDirection 'Right' },
+  -- macOS：Opt+← / Opt+→ = 按单词跳跃。
+  -- Option 已作为 Meta（上面的 send_composed_key_when_left_alt_is_pressed = false），
+  -- 但 wezterm 默认把 Alt+方向键编码成 CSI 1;3D / 1;3C，zsh / bash 默认不认，
+  -- 因此显式发送 readline / emacs 的 ESC b、ESC f（与 Terminal.app、iTerm 的 Meta 行为一致）。
+  { key = 'LeftArrow', mods = 'ALT', action = wezterm.action.SendString '\x1bb' },
+  { key = 'RightArrow', mods = 'ALT', action = wezterm.action.SendString '\x1bf' },
+  -- 窗格最大化 / 还原：macOS 对应 Ghostty 的 Cmd+Shift+Enter
+  { key = is_mac and 'Enter' or 'z', mods = is_mac and 'SUPER|SHIFT' or pane_mod, action = wezterm.action.TogglePaneZoomState },
   -- 重载配置
   { key = 'r', mods = tab_mod, action = wezterm.action.ReloadConfiguration },
   -- 命令面板（可搜索全部动作与快捷键）
@@ -219,5 +273,54 @@ config.keys = {
 -- config.ssh_domains = {
 --   { name = 'devbox', remote_address = 'devbox.example.com', username = 'root' },
 -- }
+
+-- ====================
+-- Termius 风格 tab 标题：左侧图标 + 亮色激活态 + hover 反馈
+-- ====================
+local function basename(path)
+  return (path:gsub('.*[/\\]', ''))
+end
+
+local function tab_icon(tab)
+  local name = basename(tab.active_pane.foreground_process_name or '')
+  if name == 'ssh' then
+    return wezterm.nerdfonts.md_ssh
+  elseif name == 'nvim' or name == 'vim' then
+    return wezterm.nerdfonts.fa_code
+  end
+  return wezterm.nerdfonts.md_console
+end
+
+wezterm.on('format-tab-title', function(tab, tabs, panes, cfg, hover, max_width)
+  local bg, fg, icon_fg = termius.tab, termius.fg, termius.fg
+  if tab.is_active then
+    bg, fg, icon_fg = termius.active, termius.fg_active, termius.accent
+  elseif hover then
+    bg, fg, icon_fg = termius.tab_hover, termius.fg_active, termius.accent
+  end
+
+  local title = tab.tab_title
+  if not title or #title == 0 then
+    title = tab.active_pane.title
+  end
+  title = wezterm.truncate_right(title, math.max(0, max_width - 5))
+
+  return {
+    -- 左圆角：前景色用 tab 底色，背景色用 bar 底色，形成药丸左端
+    { Background = { Color = termius.bar } },
+    { Foreground = { Color = bg } },
+    { Text = ROUND_LEFT },
+    { Background = { Color = bg } },
+    { Foreground = { Color = icon_fg } },
+    { Text = ' ' .. tab_icon(tab) .. ' ' },
+    { Foreground = { Color = fg } },
+    { Attribute = { Intensity = tab.is_active and 'Bold' or 'Normal' } },
+    { Text = title .. ' ' },
+    -- 右圆角
+    { Background = { Color = termius.bar } },
+    { Foreground = { Color = bg } },
+    { Text = ROUND_RIGHT },
+  }
+end)
 
 return config
