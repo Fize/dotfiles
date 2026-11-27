@@ -222,6 +222,43 @@ install_core_packages() {
 }
 
 # ------------------------------------------------------------
+# zoxide (replaces z / autojump)
+# Debian and Ubuntu do not package zoxide in apt, so use the
+# official installer into ~/.local/bin (already on PATH) there.
+# ------------------------------------------------------------
+install_zoxide() {
+    if command -v zoxide >/dev/null 2>&1; then
+        log_info "Already installed: zoxide $(zoxide --version 2>/dev/null | head -1)"
+        return 0
+    fi
+
+    log_info "Installing zoxide..."
+    case "$OS" in
+        Darwin|fedora|tencentos)
+            ensure_pkg zoxide || log_warn "zoxide install failed"
+            ;;
+        ubuntu|debian)
+            local bin_dir="${HOME}/.local/bin"
+            mkdir -p "$bin_dir"
+            if curl -fsSL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh \
+                | sh -s -- --bin-dir "$bin_dir"; then
+                log_info "zoxide installed to $bin_dir"
+            else
+                log_warn "zoxide install failed"
+            fi
+            ;;
+    esac
+
+    hash -r 2>/dev/null || true
+    if command -v zoxide >/dev/null 2>&1; then
+        log_info "zoxide available: $(command -v zoxide)"
+        return 0
+    fi
+    log_warn "zoxide is not on PATH; add $HOME/.local/bin to PATH"
+    return 1
+}
+
+# ------------------------------------------------------------
 # tmux
 #
 # tmux.conf uses extended-keys-format, added in tmux 3.5. Distro
@@ -1314,6 +1351,7 @@ main() {
 
     update_pkg_cache
     install_core_packages
+    install_zoxide || log_warn "zoxide setup failed (non-critical)"
 
     # tmux.conf needs >= 3.5; distro packages are often older, so this may
     # remove the packaged tmux and build from source instead.

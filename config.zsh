@@ -4,6 +4,9 @@
 # Path to your Oh My Zsh installation.
 export ZSH="$HOME/.oh-my-zsh"
 
+# 补全无匹配/歧义时不发 BEL，避免 WezTerm 的 visual bell 闪一下
+unsetopt beep listbeep
+
 # Set name of the theme to load --- if set to "random", it will
 # load a random theme each time Oh My Zsh is loaded, in which case,
 # to know which specific one was loaded, run: echo $RANDOM_THEME
@@ -106,12 +109,13 @@ source $ZSH/oh-my-zsh.sh
 # - $ZSH_CUSTOM/macos.zsh
 # For a full list of active aliases, run `alias`.
 #
-#[[ -s /root/.autojump/etc/profile.d/autojump.sh ]] && source /root/.autojump/etc/profile.d/autojump.sh
 #autoload -U compinit && compinit -u
 # Example aliases
 # alias zshconfig="mate ~/.zshrc"
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 # Environment variables
+# WezTerm: 只压低 mux client 自动拉起 server 时的 WARN，其他模块仍保持 warn
+export WEZTERM_LOG='wezterm_client=error,warn'
 export HOMEBREW_NO_AUTO_UPDATE=true
 export DOCKER_BUILDKIT=1
 export GO111MODULE=on
@@ -155,6 +159,11 @@ alias ghce="gh copilot explain"
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
 [ -s "$NVM_DIR/bash_completion" ] && . "$NVM_DIR/bash_completion"
+
+# zoxide: 提供 z / zi，替代旧的 z 插件和 autojump
+if command -v zoxide >/dev/null 2>&1; then
+  eval "$(zoxide init zsh)"
+fi
 
 # Powerlevel10k instant prompt (should stay at end of .zshrc)
 [[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
