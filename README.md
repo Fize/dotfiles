@@ -76,6 +76,7 @@ Integration tests run the installer inside Docker for `ubuntu:22.04`, `debian:bo
 |----------|----------|
 | Core | curl, unzip, zsh, ag/the_silver_searcher, bat, fd, ripgrep, fzf, eza, ccat, luajit |
 | Shell tooling | shfmt (brew / apt / dnf; TencentOS falls back to a GitHub release binary) |
+| Directory jumping | zoxide (`z` / `zi`), replacing the old `z` plugin and autojump |
 | Multiplexer | tmux >= 3.5 (package manager if it is new enough, otherwise the packaged tmux is removed and the release is built from source into `/usr/local`) |
 | Languages | Go, Rust (rustup), Node.js LTS (nvm) |
 | Editors | Neovim, lazygit |
@@ -117,14 +118,14 @@ The Ghostty config sets:
 
 | Setting | Value |
 |---------|-------|
-| Theme | Solarized Dark Higher Contrast |
-| Font | LXGW WenKai Mono, Cascadia Code NF |
-| Font Size | 15 |
-| Window Theme | system |
-| Background Blur Radius | 20 |
-| Background Image | `cat.png` (opacity 0.15, fit stretch) |
-| Cursor | `e5c07b`, block, blink |
-| Custom Shader | `cursor_blaze.glsl` (animated) |
+| Theme | Catppuccin Mocha |
+| Font | Maple Mono NF CN (Latin + CJK + Nerd Font icons, strict 2:1 CJK) |
+| Font Size | 15, Medium, ligatures disabled (`-calt`) |
+| Window Theme | system, transparent titlebar, blur radius 20 |
+| Padding | 20px horizontal, 2/10px vertical |
+| Background Image | disabled (`cat.png` config kept: opacity 0.15, stretch) |
+| Cursor | `e5c07b`, block, blink; `cursor_blaze.glsl` shader |
+| Session | `quit-after-last-window-closed = false`, `window-save-state = always` |
 
 Inline image previews from Neovim use the **Kitty graphics protocol** (`3rd/image.nvim` with `backend = "kitty"`, `processor = "magick_cli"`). This requires a Kitty-protocol terminal such as Ghostty or Kitty; tmux users also need passthrough enabled (`set -g allow-passthrough on` is already set in `tmux.conf`). Image previews require **ImageMagick** (`magick` or `convert`), and Mermaid diagram rendering requires the **Mermaid CLI** (`mmdc`). `install.sh` attempts to install both when they are missing.
 
@@ -155,24 +156,29 @@ The config sets:
 | Setting | Value |
 |---------|-------|
 | Color scheme | Catppuccin Mocha (built in) |
-| Font | LXGW WenKai Mono, Cascadia Code NF (fallback: JetBrains Mono, Noto Color Emoji) |
-| Font size | 15, ligatures disabled |
+| Font | Maple Mono NF CN (Medium) with Apple/Noto Color Emoji fallback |
+| Font size | 15, ligatures disabled; tab bar uses a 16pt Roboto Medium title font |
 | Window | borderless with integrated buttons (`INTEGRATED_BUTTONS\|RESIZE`) |
-| Tab bar | fancy (native style), hidden when only one tab |
+| Tab bar | Termius-style pill tabs: dark navy bar, rounded ends drawn by `format-tab-title`, per-tab icon, active/hover states; always visible on macOS to reserve space for window buttons |
+| Close behavior | no confirmation (`window_close_confirmation = 'NeverPrompt'`, `CloseCurrentPane { confirm = false }`) |
+| Session | `unix_domains` + `default_gui_startup_args = { 'connect', 'unix' }`; closing the last window quits the GUI client while the mux server keeps panes/processes alive; reconnect with `wezterm connect unix` |
 | Padding | 20px horizontal, 10px vertical |
 | Background | solid (opacity 1.0) |
+| Renderer | `max_fps = 60`; macOS uses `front_end = 'WebGpu'` (avoids the stable-build flicker on external displays, wezterm#7428 / #6863) |
 | Cursor | blinking block, `#cdd6f4` / `#fab387` border |
+| Bell | audible bell off; visual bell flashes on BEL (zsh `beep`/`listbeep` are disabled in `config.zsh`) |
 | Scrollback | 50000 lines (same as tmux) |
 
-Key bindings (tabs use `Cmd` on macOS, `CTRL+SHIFT` elsewhere; panes always use `ALT`):
+Key bindings (tabs use `Cmd` on macOS, `CTRL+SHIFT` elsewhere; macOS pane shortcuts match Ghostty defaults):
 
 | Action | Keys |
 |--------|------|
 | Previous / next tab | `mod+←` / `mod+→` |
-| New / close tab | `mod+t` / `mod+w` |
-| Split left-right / top-bottom | `ALT+\` / `ALT+-` |
-| Move between panes | `ALT+h/j/k/l` |
-| Zoom pane | `ALT+z` |
+| New tab / close focused pane | `mod+t` / `mod+w` (the pane closes first, then its tab, then the window) |
+| Split left-right / top-bottom | macOS: `Cmd+d` / `Cmd+Shift+d`; elsewhere: `ALT+\` / `ALT+-` |
+| Move between panes | macOS: `Cmd+Option+←/↓/↑/→`; elsewhere: `ALT+h/j/k/l` |
+| Word jump in shell | `Opt+←` / `Opt+→` (sends `ESC b` / `ESC f` for zsh/readline) |
+| Zoom pane | macOS: `Cmd+Shift+Enter`; elsewhere: `ALT+z` |
 | Reload config | `mod+r` (or `CTRL+SHIFT+R`) |
 | Command palette | `mod+p` |
 | Search | `mod+f` |
@@ -185,9 +191,10 @@ Two Ghostty features have no WezTerm equivalent and are intentionally dropped:
 - **`image.nvim` inline previews** — WezTerm's Kitty graphics implementation is documented by
   `image.nvim` as unsupported/slow. Use Ghostty when you need in-editor images.
 
-The installer also places the two fonts it needs (best effort, a failure only warns):
-`font-lxgw-wenkai` + `font-cascadia-code-nf` via Homebrew on macOS, direct `.ttf` downloads into
-`~/.local/share/fonts` (followed by `fc-cache`) on Linux.
+Both terminal configs use **Maple Mono NF CN** (Latin + CJK + Nerd Font icons in one file).
+Install it on macOS with `brew install --cask font-maple-mono-nf-cn`; on Linux download the
+release `.ttf` files into `~/.local/share/fonts` and run `fc-cache -f`. The legacy
+LXGW WenKai / Cascadia Code NF fonts are still fetched as fallbacks by `install.sh --wezterm`.
 
 ## Neovim
 
@@ -219,7 +226,10 @@ Built on [LazyVim](https://www.lazyvim.org/). Plugins are declared under `lua/pl
 ## Shell
 
 - Oh My Zsh with Powerlevel10k (`ZSH_THEME="powerlevel10k/powerlevel10k"`).
-- Plugins: git, fzf, docker, kubectl, zsh-autosuggestions, zsh-syntax-highlighting.
+- Plugins: git, fzf, docker, kubectl, zsh-autosuggestions, zsh-syntax-highlighting (the old `z` plugin is gone).
+- zoxide provides `z` / `zi`; `config.zsh` runs `eval "$(zoxide init zsh)"` when the binary is present.
+- `unsetopt beep listbeep` avoids the BEL/visual-bell flash on failed completion.
+- `WEZTERM_LOG=wezterm_client=error,warn` hides the one-time WARN when WezTerm auto-starts its mux server.
 - Aliases include `ls`/`ll` → `eza`, `k` → `kubectl`, `c` → `ccat`, `ghcs`/`ghce` for GitHub Copilot.
 
 ## Tmux
@@ -231,6 +241,7 @@ Standalone `tmux.conf` (not based on a third-party framework):
 - Vi-style pane navigation `h/j/k/l`, resize `H/J/K/L`.
 - `allow-passthrough on`, `extended-keys` with `csi-u` format (needed by modern TUI apps).
 - Mouse on, 50k scrollback, base index 1, vi mode-keys.
+- Sources `~/.config/kaku/tmux/kaku.tmux.conf` for Kaku tmux integration.
 
 ## pi agent setup
 
