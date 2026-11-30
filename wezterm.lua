@@ -198,6 +198,16 @@ config.enable_kitty_keyboard = true
 config.max_fps = 60
 config.animation_fps = 60
 
+-- 右键复制当前选区到系统剪贴板（无选区时无副作用）。
+-- 应用启用鼠标报告（tmux/vim 等）时事件仍交给应用；按住 Shift 可绕过报告并触发此绑定。
+config.mouse_bindings = {
+  {
+    event = { Down = { streak = 1, button = 'Right' } },
+    mods = 'NONE',
+    action = wezterm.action.CopyTo 'Clipboard',
+  },
+}
+
 -- 持久 mux：把 tab / pane 放进独立的 wezterm-mux-server，而不是随 GUI 进程生死的 local domain。
 -- 关闭窗口只是 detach；重开（wezterm connect unix，或正常启动 WezTerm）会恢复原有布局与进程。
 -- 注意：default_gui_startup_args 只在启动时读取，改完需重启 wezterm 才生效。
@@ -249,6 +259,10 @@ config.keys = {
   { key = 'RightArrow', mods = 'ALT', action = wezterm.action.SendString '\x1bf' },
   -- 窗格最大化 / 还原：macOS 对应 Ghostty 的 Cmd+Shift+Enter
   { key = is_mac and 'Enter' or 'z', mods = is_mac and 'SUPER|SHIFT' or pane_mod, action = wezterm.action.TogglePaneZoomState },
+  -- 显式复制：有选区时复制到系统剪贴板，避免只依赖“选中即自动复制”。
+  -- macOS 用 Cmd+C（默认绑定，这里显式声明）；其他平台用 Ctrl+Shift+C。
+  { key = 'c', mods = 'SUPER', action = wezterm.action.CopyTo 'Clipboard' },
+  { key = 'c', mods = 'CTRL|SHIFT', action = wezterm.action.CopyTo 'Clipboard' },
   -- 重载配置
   { key = 'r', mods = tab_mod, action = wezterm.action.ReloadConfiguration },
   -- 命令面板（可搜索全部动作与快捷键）
