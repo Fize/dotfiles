@@ -50,11 +50,13 @@ NONINTERACTIVE=1 ./install.sh     # skip the initial Enter prompt, auto-backup ~
 ```
 
 `--wezterm` never prompts for Enter, and honours `WEZTERM_SKIP_INSTALL=1` to deploy the
-config without installing the package (used by the Docker integration test):
+config without installing the package, plus `WEZTERM_SKIP_FONTS=1` to skip the font step
+(both are used by the Docker integration test):
 
 ```bash
-./install.sh --wezterm                    # install WezTerm + fonts + config
+./install.sh --wezterm                          # install WezTerm + fonts + config
 WEZTERM_SKIP_INSTALL=1 ./install.sh --wezterm   # config only
+WEZTERM_SKIP_FONTS=1 ./install.sh --wezterm     # skip the fonts
 ```
 
 The install log is written to `~/.dotfiles_install.log`.
@@ -152,6 +154,17 @@ WezTerm's stable release has not moved since `20240203-110809`, so the installer
 version as its fallback. On Windows, install with `winget install wez.wezterm` and place this
 repo's `wezterm.lua` at `%USERPROFILE%\.config\wezterm\wezterm.lua`.
 
+Fonts installed by `--wezterm`, primary first:
+
+| Font | macOS | Linux |
+|------|-------|-------|
+| Maple Mono NF CN (primary, pinned to `v7.9`) | `brew install --cask font-maple-mono-nf-cn` | `MapleMono-NF-CN-unhinted.zip` narrowed to 8 weights (Regular/Medium/SemiBold/Bold + italics) into `~/.local/share/fonts` |
+| LXGW WenKai Mono (fallback) | `brew install --cask font-lxgw-wenkai` | pinned `.ttf` downloads |
+| Cascadia Code NF (fallback) | `brew install --cask font-cascadia-code-nf` | `CascadiaCode-2407.24.zip` |
+
+Maple Mono NF CN is the family both terminal configs actually reference, so it is installed
+first; the other two only matter when it is unavailable. Font failures never abort the install.
+
 The config sets:
 
 | Setting | Value |
@@ -193,9 +206,11 @@ Two Ghostty features have no WezTerm equivalent and are intentionally dropped:
   `image.nvim` as unsupported/slow. Use Ghostty when you need in-editor images.
 
 Both terminal configs use **Maple Mono NF CN** (Latin + CJK + Nerd Font icons in one file).
-Install it on macOS with `brew install --cask font-maple-mono-nf-cn`; on Linux download the
-release `.ttf` files into `~/.local/share/fonts` and run `fc-cache -f`. The legacy
-LXGW WenKai / Cascadia Code NF fonts are still fetched as fallbacks by `install.sh --wezterm`.
+`install.sh --wezterm` installs it automatically — the Homebrew cask on macOS, the `v7.9`
+`MapleMono-NF-CN-unhinted.zip` release (only terminal-relevant weights) on Linux — then runs
+`fc-cache -f`. Elsewhere do it by hand: `brew install --cask font-maple-mono-nf-cn`, or drop
+the `.ttf` files into `~/.local/share/fonts`. The legacy LXGW WenKai / Cascadia Code NF fonts
+are still fetched as fallbacks by `install.sh --wezterm`.
 
 ## Neovim
 

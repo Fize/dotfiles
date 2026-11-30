@@ -58,7 +58,9 @@ run_wezterm_profile() {
         apt-get install -y curl git sudo ca-certificates unzip
       fi
 
-      WEZTERM_SKIP_INSTALL=1 ./install.sh --wezterm
+      # Fonts are skipped too: Maple Mono NF CN alone is a ~150MB download and
+      # nothing in CI renders text.
+      WEZTERM_SKIP_INSTALL=1 WEZTERM_SKIP_FONTS=1 ./install.sh --wezterm
 
       # Config must be deployed as a symlink to the repo file.
       test -L "$HOME/.config/wezterm/wezterm.lua"

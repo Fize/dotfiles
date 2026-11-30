@@ -32,6 +32,12 @@ MODE=""
 # Pinned stable WezTerm release, used when the package repositories are unreachable.
 WEZTERM_FALLBACK_VERSION="20240203-110809-5046fc22"
 WEZTERM_RPM_VERSION="20240203_110809_5046fc22"
+# Pinned Maple Mono NF CN release — the primary font of both wezterm.lua and
+# ghostty.config. The archive is ~150MB, so only terminal-relevant weights are
+# extracted from it.
+MAPLE_FONT_VERSION="v7.9"
+MAPLE_FONT_ZIP="MapleMono-NF-CN-unhinted.zip"
+MAPLE_FONT_WEIGHTS=(Regular Medium SemiBold Bold Italic MediumItalic SemiBoldItalic BoldItalic)
 
 # ------------------------------------------------------------
 # Usage / help
@@ -57,6 +63,7 @@ Environment variables:
   NONINTERACTIVE=1        Skip the initial Enter prompt and auto-backup ~/.zshrc.
   WEZTERM_SKIP_INSTALL=1  With --wezterm: deploy the config without installing
                           the package.
+  WEZTERM_SKIP_FONTS=1    With --wezterm: skip the font installation step.
 
 Examples:
   ./install.sh                              # full install
@@ -1192,9 +1199,67 @@ setup_wezterm_apt_repo() {
     return 1
 }
 
+# Maple Mono NF CN — the primary font of both terminal configs. One family
+# covers Latin + CJK + Nerd Font icons with strict 2:1 CJK alignment.
+install_maple_mono_font() {
+    if [[ "$OS" == "Darwin" ]]; then
+        ensure_cask font-maple-mono-nf-cn || log_warn "Maple Mono NF CN font install failed"
+        return 0
+    fi
+
+    local font_dir="${HOME}/.local/share/fonts"
+    mkdir -p "$font_dir"
+
+    if [[ -f "${font_dir}/MapleMono-NF-CN-Regular.ttf" ]]; then
+        log_info "Already installed: Maple Mono NF CN"
+        return 0
+    fi
+
+    if ! command -v unzip >/dev/null 2>&1; then
+        log_warn "unzip not found; skipping Maple Mono NF CN"
+        return 1
+    fi
+
+    local maple_zip="/tmp/maple-mono-nf-cn.zip"
+    local -a patterns=()
+    local weight
+    for weight in "${MAPLE_FONT_WEIGHTS[@]}"; do
+        patterns+=("MapleMono-NF-CN-${weight}.ttf")
+    done
+
+    # Never fall through to an unrestricted unzip: that would extract the whole
+    # ~330MB archive (all 16 weights + LICENSE + config.json).
+    if [[ ${#patterns[@]} -eq 0 ]]; then
+        log_warn "MAPLE_FONT_WEIGHTS is empty; skipping Maple Mono NF CN"
+        return 1
+    fi
+
+    log_info "Downloading Maple Mono NF CN ${MAPLE_FONT_VERSION} (archive is ~150MB)..."
+    if curl -fsSL --retry 3 \
+            "https://github.com/subframe7536/maple-font/releases/download/${MAPLE_FONT_VERSION}/${MAPLE_FONT_ZIP}" \
+            -o "$maple_zip" \
+        && unzip -j -o "$maple_zip" "${patterns[@]}" -d "$font_dir" >/dev/null \
+        && [[ -f "${font_dir}/MapleMono-NF-CN-Regular.ttf" ]]; then
+        log_info "Maple Mono NF CN installed"
+    else
+        rm -f "${font_dir}/MapleMono-NF-CN-"*.ttf
+        log_warn "Maple Mono NF CN download failed; the terminal falls back to the fonts below"
+    fi
+    rm -f "$maple_zip"
+    return 0
+}
+
 # Fonts used by wezterm.lua. Best effort: a failure only warns, the config
 # falls back to whatever monospace font the system has.
 install_wezterm_fonts() {
+    if [[ "${WEZTERM_SKIP_FONTS:-0}" == "1" ]]; then
+        log_info "WEZTERM_SKIP_FONTS=1; skipping font installation"
+        return 0
+    fi
+
+    # Primary font first: everything below is only a fallback.
+    install_maple_mono_font || log_warn "Maple Mono NF CN not installed (primary font)"
+
     if [[ "$OS" == "Darwin" ]]; then
         ensure_cask font-lxgw-wenkai || log_warn "LXGW WenKai font install failed"
         ensure_cask font-cascadia-code-nf || log_warn "Cascadia Code NF font install failed"
