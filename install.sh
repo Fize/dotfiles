@@ -34,6 +34,41 @@ WEZTERM_FALLBACK_VERSION="20240203-110809-5046fc22"
 WEZTERM_RPM_VERSION="20240203_110809_5046fc22"
 
 # ------------------------------------------------------------
+# Usage / help
+# ------------------------------------------------------------
+usage() {
+    cat <<'EOF'
+Idempotent dotfiles installer.
+Supported: macOS (Homebrew), Ubuntu, Debian, Fedora, TencentOS.
+Re-running is safe — anything already installed is skipped.
+
+Usage: ./install.sh [options]
+
+Options:
+  --wezterm               Exclusive profile: install WezTerm + its fonts and
+                          deploy wezterm.lua only. Skips every other step
+                          (zsh, tmux, Neovim, languages).
+                          Cannot be combined with --terminal-cmd.
+  --terminal-cmd <path>   Append export CODEBUDDY_CMD="<path>" to ~/.zshrc
+                          (used by coder/claudecode.nvim as terminal_cmd).
+  -h, --help              Show this help and exit without installing.
+
+Environment variables:
+  NONINTERACTIVE=1        Skip the initial Enter prompt and auto-backup ~/.zshrc.
+  WEZTERM_SKIP_INSTALL=1  With --wezterm: deploy the config without installing
+                          the package.
+
+Examples:
+  ./install.sh                              # full install
+  ./install.sh --wezterm                    # WezTerm + fonts + config
+  WEZTERM_SKIP_INSTALL=1 ./install.sh --wezterm   # config only
+  NONINTERACTIVE=1 ./install.sh             # unattended full install
+
+The install log is written to ~/.dotfiles_install.log.
+EOF
+}
+
+# ------------------------------------------------------------
 # Prerequisites prompt
 # ------------------------------------------------------------
 print_prerequisites() {
@@ -1308,17 +1343,30 @@ main() {
     # Parse arguments
     while [[ $# -gt 0 ]]; do
         case "$1" in
+            -h|--help)
+                # Print help and exit before any side effect (no log, no install).
+                usage
+                exit 0
+                ;;
             --wezterm)
                 MODE="wezterm"
                 shift
                 ;;
             --terminal-cmd)
+                if [[ $# -lt 2 || -z "${2:-}" ]]; then
+                    log_error "--terminal-cmd requires a path argument"
+                    usage >&2
+                    exit 1
+                fi
                 TERMINAL_CMD="$2"
                 shift 2
                 ;;
             *)
-                log_warn "Unknown option: $1"
-                shift
+                # Fail fast: an unknown flag must never fall through to a
+                # full install (previously `--help` just warned and installed).
+                log_error "Unknown option: $1"
+                usage >&2
+                exit 1
                 ;;
         esac
     done

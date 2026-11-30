@@ -41,6 +41,7 @@ The script will install and configure: Go, Rust, Node.js (nvm), Neovim, lazygit,
 |------|-------------|
 | `--terminal-cmd <path>` | Append `export CODEBUDDY_CMD="<path>"` to `~/.zshrc` (used by `coder/claudecode.nvim` as `terminal_cmd`). |
 | `--wezterm` | **Exclusive** profile: install WezTerm + its fonts and deploy `wezterm.lua` only. Skips every other step (zsh, tmux, Neovim, languages). Cannot be combined with `--terminal-cmd`. |
+| `-h`, `--help` | Print usage and exit without installing anything. Any unknown flag now errors out (exit 1) instead of falling through to a full install. |
 
 ### Non-interactive mode
 
