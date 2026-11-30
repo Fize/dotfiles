@@ -63,7 +63,7 @@ Environment variables:
   NONINTERACTIVE=1        Skip the initial Enter prompt and auto-backup ~/.zshrc.
   WEZTERM_SKIP_INSTALL=1  With --wezterm: deploy the config without installing
                           the package.
-  WEZTERM_SKIP_FONTS=1    With --wezterm: skip the font installation step.
+  SKIP_FONTS=1            Skip the font installation step (both profiles).
 
 Examples:
   ./install.sh                              # full install
@@ -1249,11 +1249,12 @@ install_maple_mono_font() {
     return 0
 }
 
-# Fonts used by wezterm.lua. Best effort: a failure only warns, the config
-# falls back to whatever monospace font the system has.
-install_wezterm_fonts() {
-    if [[ "${WEZTERM_SKIP_FONTS:-0}" == "1" ]]; then
-        log_info "WEZTERM_SKIP_FONTS=1; skipping font installation"
+# Terminal fonts (wezterm.lua and ghostty.config share them). Best effort:
+# a failure only warns, the config falls back to whatever monospace font the
+# system has.
+install_terminal_fonts() {
+    if [[ "${SKIP_FONTS:-0}" == "1" ]]; then
+        log_info "SKIP_FONTS=1; skipping font installation"
         return 0
     fi
 
@@ -1350,7 +1351,7 @@ run_wezterm_only() {
         log_warn "Config path used by WezTerm on Windows: %USERPROFILE%\\.config\\wezterm\\wezterm.lua"
     else
         install_wezterm || log_warn "WezTerm is not installed; the config is still deployed"
-        install_wezterm_fonts || log_warn "Some fonts failed to install (non-critical)"
+        install_terminal_fonts || log_warn "Some fonts failed to install (non-critical)"
     fi
 
     setup_wezterm_config
@@ -1487,6 +1488,8 @@ main() {
     setup_zsh
     setup_tmux
     setup_neovim_config
+    # ghostty.config sets font-family = Maple Mono NF CN, so install it here too
+    install_terminal_fonts || log_warn "Some fonts failed to install (non-critical)"
     setup_ghostty_config
     link_fd_alias
 

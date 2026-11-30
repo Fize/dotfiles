@@ -50,13 +50,14 @@ NONINTERACTIVE=1 ./install.sh     # skip the initial Enter prompt, auto-backup ~
 ```
 
 `--wezterm` never prompts for Enter, and honours `WEZTERM_SKIP_INSTALL=1` to deploy the
-config without installing the package, plus `WEZTERM_SKIP_FONTS=1` to skip the font step
-(both are used by the Docker integration test):
+config without installing the package. `SKIP_FONTS=1` skips the font step in both profiles
+(the Docker integration tests use both, since nothing in CI renders text):
 
 ```bash
 ./install.sh --wezterm                          # install WezTerm + fonts + config
 WEZTERM_SKIP_INSTALL=1 ./install.sh --wezterm   # config only
-WEZTERM_SKIP_FONTS=1 ./install.sh --wezterm     # skip the fonts
+SKIP_FONTS=1 ./install.sh                       # full install, no fonts
+SKIP_FONTS=1 ./install.sh --wezterm             # WezTerm profile, no fonts
 ```
 
 The install log is written to `~/.dotfiles_install.log`.
@@ -122,7 +123,7 @@ The Ghostty config sets:
 | Setting | Value |
 |---------|-------|
 | Theme | Catppuccin Mocha |
-| Font | Maple Mono NF CN (Latin + CJK + Nerd Font icons, strict 2:1 CJK) |
+| Font | Maple Mono NF CN (Latin + CJK + Nerd Font icons, strict 2:1 CJK), installed by `install.sh` |
 | Font Size | 15, Medium, ligatures disabled (`-calt`) |
 | Window Theme | system, transparent titlebar, blur radius 20 |
 | Padding | 20px horizontal, 2/10px vertical |
@@ -154,7 +155,7 @@ WezTerm's stable release has not moved since `20240203-110809`, so the installer
 version as its fallback. On Windows, install with `winget install wez.wezterm` and place this
 repo's `wezterm.lua` at `%USERPROFILE%\.config\wezterm\wezterm.lua`.
 
-Fonts installed by `--wezterm`, primary first:
+Fonts installed by `--wezterm` (the full profile installs only the first row), primary first:
 
 | Font | macOS | Linux |
 |------|-------|-------|
@@ -206,11 +207,11 @@ Two Ghostty features have no WezTerm equivalent and are intentionally dropped:
   `image.nvim` as unsupported/slow. Use Ghostty when you need in-editor images.
 
 Both terminal configs use **Maple Mono NF CN** (Latin + CJK + Nerd Font icons in one file).
-`install.sh --wezterm` installs it automatically — the Homebrew cask on macOS, the `v7.9`
-`MapleMono-NF-CN-unhinted.zip` release (only terminal-relevant weights) on Linux — then runs
-`fc-cache -f`. Elsewhere do it by hand: `brew install --cask font-maple-mono-nf-cn`, or drop
-the `.ttf` files into `~/.local/share/fonts`. The legacy LXGW WenKai / Cascadia Code NF fonts
-are still fetched as fallbacks by `install.sh --wezterm`.
+`install.sh` installs it automatically in both profiles — the Homebrew cask on macOS, the
+`v7.9` `MapleMono-NF-CN-unhinted.zip` release (only terminal-relevant weights) on Linux —
+then runs `fc-cache -f`. Elsewhere do it by hand: `brew install --cask font-maple-mono-nf-cn`,
+or drop the `.ttf` files into `~/.local/share/fonts`. The legacy LXGW WenKai / Cascadia Code NF
+fonts are still fetched as fallbacks by `install.sh --wezterm`.
 
 ## Neovim
 
