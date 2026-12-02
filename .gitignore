@@ -3,3 +3,4 @@ sessions/*
 plugin/*
 lazy-lock.json
 lazyvim.json
+container/

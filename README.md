@@ -40,7 +40,8 @@ The script will install and configure: Go, Rust, Node.js (nvm), Neovim, lazygit,
 | Flag | Description |
 |------|-------------|
 | `--terminal-cmd <path>` | Append `export CODEBUDDY_CMD="<path>"` to `~/.zshrc` (used by `coder/claudecode.nvim` as `terminal_cmd`). |
-| `--kaku` | **Exclusive** profile (macOS only): install Kaku via Homebrew and deploy `kaku.lua` + `kaku.tmux.conf` only. Cannot be combined with `--terminal-cmd`. |
+| `--kaku` | **Exclusive** profile (macOS only): install Kaku + its terminal fonts via Homebrew and deploy `kaku.lua` + `kaku.tmux.conf` only. Cannot be combined with `--terminal-cmd`. |
+| `-h`, `--help` | Print usage and exit without installing anything. Any unknown flag now errors out (exit 1) instead of falling through to a full install. |
 
 ### Non-interactive mode
 
@@ -50,11 +51,13 @@ NONINTERACTIVE=1 ./install.sh     # skip the initial Enter prompt, auto-backup ~
 
 `--kaku` never prompts for Enter, and honours `KAKU_SKIP_INSTALL=1` to deploy the config
 without installing the app. The full install honours `PI_SKIP_INSTALL=1` to skip the pi agent
-setup (useful in CI):
+setup (useful in CI). `SKIP_FONTS=1` skips the font step in both profiles (the Docker
+integration tests use it, since nothing in CI renders text):
 
 ```bash
-./install.sh --kaku                          # install Kaku + deploy config
-KAKU_SKIP_INSTALL=1 ./install.sh --kaku      # config only
+./install.sh --kaku                                      # install Kaku + fonts + config
+KAKU_SKIP_INSTALL=1 SKIP_FONTS=1 ./install.sh --kaku   # config only
+SKIP_FONTS=1 ./install.sh                               # full install, no fonts
 ```
 
 The install log is written to `~/.dotfiles_install.log`.
@@ -123,7 +126,7 @@ The Ghostty config sets:
 | Setting | Value |
 |---------|-------|
 | Theme | Catppuccin Mocha |
-| Font | Maple Mono NF CN (Latin + CJK + Nerd Font icons, strict 2:1 CJK) |
+| Font | Maple Mono NF CN (Latin + CJK + Nerd Font icons, strict 2:1 CJK), installed by `install.sh` |
 | Font Size | 15, Medium, ligatures disabled (`-calt`) |
 | Window Theme | system, transparent titlebar, blur radius 20 |
 | Padding | 20px horizontal, 2/10px vertical |
@@ -132,6 +135,19 @@ The Ghostty config sets:
 | Session | `quit-after-last-window-closed = false`, `window-save-state = always` |
 
 Inline image previews from Neovim use the **Kitty graphics protocol** (`3rd/image.nvim` with `backend = "kitty"`, `processor = "magick_cli"`). This requires a Kitty-protocol terminal such as Ghostty or Kitty; tmux users also need passthrough enabled (`set -g allow-passthrough on` is already set in `tmux.conf`). Image previews require **ImageMagick** (`magick` or `convert`), and Mermaid diagram rendering requires the **Mermaid CLI** (`mmdc`). `install.sh` attempts to install both when they are missing.
+
+Both terminal configs use **Maple Mono NF CN** (Latin + CJK + Nerd Font icons in one file).
+`install.sh` installs the fonts below in both the full and `--kaku` profiles, primary first:
+
+| Font | macOS | Linux |
+|------|-------|-------|
+| Maple Mono NF CN (primary, pinned to `v7.9`) | `brew install --cask font-maple-mono-nf-cn` | `MapleMono-NF-CN-unhinted.zip` narrowed to 8 weights (Regular/Medium/SemiBold/Bold + italics) into `~/.local/share/fonts` |
+| LXGW WenKai Mono (fallback) | `brew install --cask font-lxgw-wenkai` | pinned `.ttf` downloads |
+| Cascadia Code NF (fallback) | `brew install --cask font-cascadia-code-nf` | `CascadiaCode-2407.24.zip` |
+
+The Linux step runs `fc-cache -f` when available; elsewhere install the primary font by hand
+with `brew install --cask font-maple-mono-nf-cn` or by dropping the `.ttf` files into
+`~/.local/share/fonts`. Font failures never abort the install.
 
 ## Kaku
 
@@ -142,8 +158,9 @@ Install and deploy its config with:
 cd ~/dotfiles && ./install.sh --kaku
 ```
 
-`--kaku` is an exclusive profile: it installs the `kaku` Homebrew cask (skip with
-`KAKU_SKIP_INSTALL=1` for config-only runs) and deploys two repo-owned files:
+`--kaku` is an exclusive profile: it installs the `kaku` Homebrew cask and the terminal fonts
+(skip the app with `KAKU_SKIP_INSTALL=1` and the fonts with `SKIP_FONTS=1` for config-only
+runs) and deploys two repo-owned files:
 
 | Source | Target |
 |--------|--------|

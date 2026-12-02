@@ -30,6 +30,13 @@ TERMINAL_CMD=""
 #   "kaku"    - only install Kaku and deploy its config (macOS only)
 MODE=""
 
+# Pinned Maple Mono NF CN release — the primary font of ghostty.config and
+# kaku.lua. The archive is ~150MB, so only terminal-relevant weights are
+# extracted from it.
+MAPLE_FONT_VERSION="v7.9"
+MAPLE_FONT_ZIP="MapleMono-NF-CN-unhinted.zip"
+MAPLE_FONT_WEIGHTS=(Regular Medium SemiBold Bold Italic MediumItalic SemiBoldItalic BoldItalic)
+
 # pi agent setup (integrated from the former pi-init.sh)
 PI_PACKAGE="@earendil-works/pi-coding-agent"
 PI_DIR="${HOME}/.pi/agent"
@@ -49,6 +56,43 @@ PI_EXTENSIONS=(
     "npm:pi-autoresearch"
     "npm:@plannotator/pi-extension"
 )
+
+# ------------------------------------------------------------
+# Usage / help
+# ------------------------------------------------------------
+usage() {
+    cat <<'EOF'
+Idempotent dotfiles installer.
+Supported: macOS (Homebrew), Ubuntu, Debian, Fedora, TencentOS.
+Re-running is safe — anything already installed is skipped.
+
+Usage: ./install.sh [options]
+
+Options:
+  --kaku                  Exclusive profile (macOS only): install Kaku and its
+                          terminal fonts, deploy kaku.lua + kaku.tmux.conf only.
+                          Skips every other step (zsh, tmux, Neovim, languages).
+                          Cannot be combined with --terminal-cmd.
+  --terminal-cmd <path>   Append export CODEBUDDY_CMD="<path>" to ~/.zshrc
+                          (used by coder/claudecode.nvim as terminal_cmd).
+  -h, --help              Show this help and exit without installing.
+
+Environment variables:
+  NONINTERACTIVE=1        Skip the initial Enter prompt and auto-backup ~/.zshrc.
+  KAKU_SKIP_INSTALL=1     With --kaku: deploy the config without installing
+                          the app.
+  PI_SKIP_INSTALL=1       Skip the pi agent setup during a full install.
+  SKIP_FONTS=1            Skip the font installation step (both profiles).
+
+Examples:
+  ./install.sh                              # full install
+  ./install.sh --kaku                       # Kaku + fonts + config
+  KAKU_SKIP_INSTALL=1 SKIP_FONTS=1 ./install.sh --kaku   # config only
+  NONINTERACTIVE=1 ./install.sh             # unattended full install
+
+The install log is written to ~/.dotfiles_install.log.
+EOF
+}
 
 # ------------------------------------------------------------
 # Prerequisites prompt
@@ -1182,6 +1226,113 @@ deploy_config_link() {
     log_info "Created symlink: $target -> $source"
 }
 
+# Maple Mono NF CN — the primary font of both terminal configs. One family
+# covers Latin + CJK + Nerd Font icons with strict 2:1 CJK alignment.
+install_maple_mono_font() {
+    if [[ "$OS" == "Darwin" ]]; then
+        ensure_cask font-maple-mono-nf-cn || log_warn "Maple Mono NF CN font install failed"
+        return 0
+    fi
+
+    local font_dir="${HOME}/.local/share/fonts"
+    mkdir -p "$font_dir"
+
+    if [[ -f "${font_dir}/MapleMono-NF-CN-Regular.ttf" ]]; then
+        log_info "Already installed: Maple Mono NF CN"
+        return 0
+    fi
+
+    if ! command -v unzip >/dev/null 2>&1; then
+        log_warn "unzip not found; skipping Maple Mono NF CN"
+        return 1
+    fi
+
+    local maple_zip="/tmp/maple-mono-nf-cn.zip"
+    local -a patterns=()
+    local weight
+    for weight in "${MAPLE_FONT_WEIGHTS[@]}"; do
+        patterns+=("MapleMono-NF-CN-${weight}.ttf")
+    done
+
+    # Never fall through to an unrestricted unzip: that would extract the whole
+    # ~330MB archive (all 16 weights + LICENSE + config.json).
+    if [[ ${#patterns[@]} -eq 0 ]]; then
+        log_warn "MAPLE_FONT_WEIGHTS is empty; skipping Maple Mono NF CN"
+        return 1
+    fi
+
+    log_info "Downloading Maple Mono NF CN ${MAPLE_FONT_VERSION} (archive is ~150MB)..."
+    if curl -fsSL --retry 3 \
+            "https://github.com/subframe7536/maple-font/releases/download/${MAPLE_FONT_VERSION}/${MAPLE_FONT_ZIP}" \
+            -o "$maple_zip" \
+        && unzip -j -o "$maple_zip" "${patterns[@]}" -d "$font_dir" >/dev/null \
+        && [[ -f "${font_dir}/MapleMono-NF-CN-Regular.ttf" ]]; then
+        log_info "Maple Mono NF CN installed"
+    else
+        rm -f "${font_dir}/MapleMono-NF-CN-"*.ttf
+        log_warn "Maple Mono NF CN download failed; the terminal falls back to the fonts below"
+    fi
+    rm -f "$maple_zip"
+    return 0
+}
+
+# Terminal fonts (ghostty.config and kaku.lua share them). Best effort: a
+# failure only warns, the config falls back to whatever monospace font the
+# system has.
+install_terminal_fonts() {
+    if [[ "${SKIP_FONTS:-0}" == "1" ]]; then
+        log_info "SKIP_FONTS=1; skipping font installation"
+        return 0
+    fi
+
+    # Primary font first: everything below is only a fallback.
+    install_maple_mono_font || log_warn "Maple Mono NF CN not installed (primary font)"
+
+    if [[ "$OS" == "Darwin" ]]; then
+        ensure_cask font-lxgw-wenkai || log_warn "LXGW WenKai font install failed"
+        ensure_cask font-cascadia-code-nf || log_warn "Cascadia Code NF font install failed"
+        return 0
+    fi
+
+    local font_dir="${HOME}/.local/share/fonts"
+    mkdir -p "$font_dir"
+
+    # LXGW WenKai Mono (Chinese monospace) — single ttf files, no archive.
+    if [[ ! -f "${font_dir}/LXGWWenKaiMono-Regular.ttf" ]]; then
+        log_info "Downloading LXGW WenKai Mono..."
+        if curl -fsSL "https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKaiMono-Regular.ttf" \
+            -o "${font_dir}/LXGWWenKaiMono-Regular.ttf" \
+            && curl -fsSL "https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKaiMono-Medium.ttf" \
+                -o "${font_dir}/LXGWWenKaiMono-Medium.ttf"; then
+            log_info "LXGW WenKai Mono installed"
+        else
+            rm -f "${font_dir}/LXGWWenKaiMono-"*.ttf
+            log_warn "LXGW WenKai Mono download failed"
+        fi
+    else
+        log_info "Already installed: LXGW WenKai Mono"
+    fi
+
+    # Cascadia Code NF (Nerd Font patched) — shipped inside a zip.
+    if [[ ! -f "${font_dir}/CascadiaCodeNF.ttf" ]]; then
+        log_info "Downloading Cascadia Code NF..."
+        if curl -fsSL "https://github.com/microsoft/cascadia-code/releases/download/v2407.24/CascadiaCode-2407.24.zip" \
+            -o /tmp/cascadia.zip \
+            && unzip -j -o /tmp/cascadia.zip "ttf/CascadiaCodeNF.ttf" "ttf/CascadiaCodeNFItalic.ttf" \
+                -d "$font_dir" >/dev/null; then
+            log_info "Cascadia Code NF installed"
+        else
+            log_warn "Cascadia Code NF download failed"
+        fi
+        rm -f /tmp/cascadia.zip
+    else
+        log_info "Already installed: Cascadia Code NF"
+    fi
+
+    command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$font_dir" >/dev/null 2>&1 || true
+    return 0
+}
+
 install_kaku() {
     if [[ "$OS" != "Darwin" ]]; then
         log_error "--kaku is macOS-only"
@@ -1226,6 +1377,7 @@ run_kaku_only() {
     fi
 
     install_kaku || log_warn "Kaku is not installed; the config is still deployed"
+    install_terminal_fonts || log_warn "Some fonts failed to install (non-critical)"
     setup_kaku_config
 
     log_info "========== Done =========="
@@ -1281,17 +1433,30 @@ main() {
     # Parse arguments
     while [[ $# -gt 0 ]]; do
         case "$1" in
+            -h|--help)
+                # Print help and exit before any side effect (no log, no install).
+                usage
+                exit 0
+                ;;
             --kaku)
                 MODE="kaku"
                 shift
                 ;;
             --terminal-cmd)
+                if [[ $# -lt 2 || -z "${2:-}" ]]; then
+                    log_error "--terminal-cmd requires a path argument"
+                    usage >&2
+                    exit 1
+                fi
                 TERMINAL_CMD="$2"
                 shift 2
                 ;;
             *)
-                log_warn "Unknown option: $1"
-                shift
+                # Fail fast: an unknown flag must never fall through to a
+                # full install (previously `--help` just warned and installed).
+                log_error "Unknown option: $1"
+                usage >&2
+                exit 1
                 ;;
         esac
     done
@@ -1349,6 +1514,8 @@ main() {
     setup_starship_config
     setup_tmux
     setup_neovim_config
+    # ghostty.config and kaku.lua set font-family = Maple Mono NF CN
+    install_terminal_fonts || log_warn "Some fonts failed to install (non-critical)"
     setup_ghostty_config
     link_fd_alias
 
