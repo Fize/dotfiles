@@ -475,4 +475,12 @@ local function without_cmd_k(keys)
 end
 config.keys = without_cmd_k(config.keys)
 
+-- Cmd+Shift+T: type `tig` at the active shell prompt. Ctrl+U clears any
+-- partially typed input; ENTER runs tig in the shell's real cwd (also in tmux/ssh).
+config.keys[#config.keys + 1] = {
+  key = 'T',
+  mods = 'CMD|SHIFT',
+  action = wezterm.action.SendString('\x15tig\r'),
+}
+
 return config
