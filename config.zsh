@@ -4,7 +4,7 @@
 # Path to your Oh My Zsh installation.
 export ZSH="$HOME/.oh-my-zsh"
 
-# 补全无匹配/歧义时不发 BEL，避免 WezTerm 的 visual bell 闪一下
+# 补全无匹配/歧义时不发 BEL，避免终端 visual bell 闪一下
 unsetopt beep listbeep
 
 # Set name of the theme to load --- if set to "random", it will
@@ -114,8 +114,6 @@ source $ZSH/oh-my-zsh.sh
 # alias zshconfig="mate ~/.zshrc"
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 # Environment variables
-# WezTerm: 只压低 mux client 自动拉起 server 时的 WARN，其他模块仍保持 warn
-export WEZTERM_LOG='wezterm_client=error,warn'
 export HOMEBREW_NO_AUTO_UPDATE=true
 export DOCKER_BUILDKIT=1
 export GO111MODULE=on

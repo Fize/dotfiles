@@ -40,7 +40,7 @@ The script will install and configure: Go, Rust, Node.js (nvm), Neovim, lazygit,
 | Flag | Description |
 |------|-------------|
 | `--terminal-cmd <path>` | Append `export CODEBUDDY_CMD="<path>"` to `~/.zshrc` (used by `coder/claudecode.nvim` as `terminal_cmd`). |
-| `--wezterm` | **Exclusive** profile: install WezTerm + its fonts and deploy `wezterm.lua` only. Skips every other step (zsh, tmux, Neovim, languages). Cannot be combined with `--terminal-cmd`. |
+| `--kaku` | **Exclusive** profile (macOS only): install Kaku via Homebrew and deploy `kaku.lua` + `kaku.tmux.conf` only. Cannot be combined with `--terminal-cmd`. |
 
 ### Non-interactive mode
 
@@ -48,12 +48,12 @@ The script will install and configure: Go, Rust, Node.js (nvm), Neovim, lazygit,
 NONINTERACTIVE=1 ./install.sh     # skip the initial Enter prompt, auto-backup ~/.zshrc
 ```
 
-`--wezterm` never prompts for Enter, and honours `WEZTERM_SKIP_INSTALL=1` to deploy the
-config without installing the package (used by the Docker integration test):
+`--kaku` never prompts for Enter, and honours `KAKU_SKIP_INSTALL=1` to deploy the config
+without installing the app:
 
 ```bash
-./install.sh --wezterm                    # install WezTerm + fonts + config
-WEZTERM_SKIP_INSTALL=1 ./install.sh --wezterm   # config only
+./install.sh --kaku                          # install Kaku + deploy config
+KAKU_SKIP_INSTALL=1 ./install.sh --kaku      # config only
 ```
 
 The install log is written to `~/.dotfiles_install.log`.
@@ -105,13 +105,14 @@ tmux kill-server
 | `p10k.zsh` | symlinked to `~/.p10k.zsh` |
 | `tmux.conf` | symlinked to `~/.tmux.conf` |
 | `ghostty.config` | symlinked to `~/.config/ghostty/config` |
-| `wezterm.lua` | symlinked to `~/.config/wezterm/wezterm.lua` (deployed by `--wezterm`) |
+| `kaku.lua` | symlinked to `~/.config/kaku/kaku.lua` (deployed by `--kaku`) |
+| `kaku.tmux.conf` | symlinked to `~/.config/kaku/tmux/kaku.tmux.conf` (deployed by `--kaku`) |
 
 `install.sh` backs up any pre-existing regular file before replacing it (`.bak.<timestamp>`), so re-running is safe.
 
 ## Terminal
 
-Ghostty is the primary configured terminal. WezTerm is available through the `--wezterm` profile
+Ghostty is the primary configured terminal. Kaku is available through the `--kaku` profile
 (see below). Also usable: iTerm2, Windows Terminal.
 
 The Ghostty config sets:
@@ -129,72 +130,36 @@ The Ghostty config sets:
 
 Inline image previews from Neovim use the **Kitty graphics protocol** (`3rd/image.nvim` with `backend = "kitty"`, `processor = "magick_cli"`). This requires a Kitty-protocol terminal such as Ghostty or Kitty; tmux users also need passthrough enabled (`set -g allow-passthrough on` is already set in `tmux.conf`). Image previews require **ImageMagick** (`magick` or `convert`), and Mermaid diagram rendering requires the **Mermaid CLI** (`mmdc`). `install.sh` attempts to install both when they are missing.
 
-## WezTerm
+## Kaku
 
-Installed and configured only by the exclusive `--wezterm` profile:
+Kaku is a macOS-only terminal with an AI assistant and a system-wide hotkey drawer.
+Install and deploy its config with:
 
 ```bash
-cd ~/dotfiles && ./install.sh --wezterm
+cd ~/dotfiles && ./install.sh --kaku
 ```
 
-Installation sources, in order of preference:
+`--kaku` is an exclusive profile: it installs the `kaku` Homebrew cask (skip with
+`KAKU_SKIP_INSTALL=1` for config-only runs) and deploys two repo-owned files:
 
-| Platform | Primary | Fallback |
-|----------|---------|----------|
-| macOS | `brew install --cask wezterm` | — |
-| Ubuntu / Debian | official APT repo `apt.fury.io/wez` | pinned `.deb` (Ubuntu 22.04 / Debian 12) → AppImage |
-| Fedora | Copr `wezfurlong/wezterm-nightly` | pinned `.rpm` → AppImage |
-| TencentOS / EL9 | — | pinned `centos9` `.rpm` → AppImage (`libfuse2` required) |
-| WSL | not installed (the GUI lives on Windows) | prints `winget install wez.wezterm` |
+| Source | Target |
+|--------|--------|
+| `kaku.lua` | `~/.config/kaku/kaku.lua` |
+| `kaku.tmux.conf` | `~/.config/kaku/tmux/kaku.tmux.conf` |
 
-WezTerm's stable release has not moved since `20240203-110809`, so the installer pins that
-version as its fallback. On Windows, install with `winget install wez.wezterm` and place this
-repo's `wezterm.lua` at `%USERPROFILE%\.config\wezterm\wezterm.lua`.
+Existing regular files are backed up to `<path>.bak.<timestamp>` before replacement;
+correct symlinks are left untouched. The Lua config keeps the shared terminal settings inline, then layers Kaku's bundled
+defaults and Kaku-only overrides:
 
-The config sets:
+- `Ctrl+Cmd+K`: global hotkey to summon/hide Kaku. The bundled `Cmd+K` clear-screen
+  binding is removed because `Ctrl+L` already clears the shell.
+- `default_gui_startup_args = { 'start' }` and
+  `quit_when_all_windows_are_closed = false`: Kaku ships no mux server and restores
+  tabs/panes itself.
 
-| Setting | Value |
-|---------|-------|
-| Color scheme | Catppuccin Mocha (built in) |
-| Font | Maple Mono NF CN (Medium) with Apple/Noto Color Emoji fallback |
-| Font size | 15, ligatures disabled; tab bar uses a 16pt Roboto Medium title font |
-| Window | borderless with integrated buttons (`INTEGRATED_BUTTONS\|RESIZE`) |
-| Tab bar | Termius-style pill tabs: dark navy bar, rounded ends drawn by `format-tab-title`, per-tab icon, active/hover states; always visible on macOS to reserve space for window buttons |
-| Close behavior | no confirmation (`window_close_confirmation = 'NeverPrompt'`, `CloseCurrentPane { confirm = false }`) |
-| Session | `unix_domains` + `default_gui_startup_args = { 'connect', 'unix' }`; closing the last window quits the GUI client while the mux server keeps panes/processes alive; reconnect with `wezterm connect unix` |
-| Padding | 20px horizontal, 10px vertical |
-| Background | solid (opacity 1.0) |
-| Renderer | `max_fps = 60`; macOS uses `front_end = 'WebGpu'` (avoids the stable-build flicker on external displays, wezterm#7428 / #6863) |
-| Cursor | blinking block, `#cdd6f4` / `#fab387` border |
-| Bell | audible bell off; visual bell flashes on BEL (zsh `beep`/`listbeep` are disabled in `config.zsh`) |
-| Scrollback | 50000 lines (same as tmux) |
-
-Key bindings (tabs use `Cmd` on macOS, `CTRL+SHIFT` elsewhere; macOS pane shortcuts match Ghostty defaults):
-
-| Action | Keys |
-|--------|------|
-| Previous / next tab | `mod+←` / `mod+→` |
-| New tab / close focused pane | `mod+t` / `mod+w` (the pane closes first, then its tab, then the window) |
-| Split left-right / top-bottom | macOS: `Cmd+d` / `Cmd+Shift+d`; elsewhere: `ALT+\` / `ALT+-` |
-| Move between panes | macOS: `Cmd+Option+←/↓/↑/→`; elsewhere: `ALT+h/j/k/l` |
-| Word jump in shell | `Opt+←` / `Opt+→` (sends `ESC b` / `ESC f` for zsh/readline) |
-| Zoom pane | macOS: `Cmd+Shift+Enter`; elsewhere: `ALT+z` |
-| Reload config | `mod+r` (or `CTRL+SHIFT+R`) |
-| Command palette | `mod+p` |
-| Search | `mod+f` |
-| Fullscreen | `mod+Enter` |
-
-Two Ghostty features have no WezTerm equivalent and are intentionally dropped:
-
-- **Custom shaders** — `cursor_blaze.glsl` cannot be reused; WezTerm only supports post-processing
-  shaders on unreleased nightly builds. The cursor uses a constant-rate blink instead.
-- **`image.nvim` inline previews** — WezTerm's Kitty graphics implementation is documented by
-  `image.nvim` as unsupported/slow. Use Ghostty when you need in-editor images.
-
-Both terminal configs use **Maple Mono NF CN** (Latin + CJK + Nerd Font icons in one file).
-Install it on macOS with `brew install --cask font-maple-mono-nf-cn`; on Linux download the
-release `.ttf` files into `~/.local/share/fonts` and run `fc-cache -f`. The legacy
-LXGW WenKai / Cascadia Code NF fonts are still fetched as fallbacks by `install.sh --wezterm`.
+The installer does not launch Kaku. Start it with `open -a Kaku` and reload the config
+with `Cmd+R` (or restart the app). Kaku may rewrite these files on config-version
+upgrades; re-run `./install.sh --kaku` to restore the symlinks if that happens.
 
 ## Neovim
 
@@ -229,7 +194,6 @@ Built on [LazyVim](https://www.lazyvim.org/). Plugins are declared under `lua/pl
 - Plugins: git, fzf, docker, kubectl, zsh-autosuggestions, zsh-syntax-highlighting (the old `z` plugin is gone).
 - zoxide provides `z` / `zi`; `config.zsh` runs `eval "$(zoxide init zsh)"` when the binary is present.
 - `unsetopt beep listbeep` avoids the BEL/visual-bell flash on failed completion.
-- `WEZTERM_LOG=wezterm_client=error,warn` hides the one-time WARN when WezTerm auto-starts its mux server.
 - Aliases include `ls`/`ll` → `eza`, `k` → `kubectl`, `c` → `ccat`, `ghcs`/`ghce` for GitHub Copilot.
 
 ## Tmux
