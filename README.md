@@ -33,7 +33,7 @@ cd ~/dotfiles
 ./install.sh
 ```
 
-The script will install and configure: Go, Rust, Node.js (nvm), Neovim, lazygit, zsh (Oh My Zsh), tmux, and related tools. All operations are idempotent — safe to re-run.
+The script will install and configure: Go, Rust, Node.js (nvm), Neovim, lazygit, zsh (Oh My Zsh), Starship, the pi agent, tmux, and related tools. All operations are idempotent — safe to re-run.
 
 ### Options
 
@@ -49,7 +49,8 @@ NONINTERACTIVE=1 ./install.sh     # skip the initial Enter prompt, auto-backup ~
 ```
 
 `--kaku` never prompts for Enter, and honours `KAKU_SKIP_INSTALL=1` to deploy the config
-without installing the app:
+without installing the app. The full install honours `PI_SKIP_INSTALL=1` to skip the pi agent
+setup (useful in CI):
 
 ```bash
 ./install.sh --kaku                          # install Kaku + deploy config
@@ -81,7 +82,8 @@ Integration tests run the installer inside Docker for `ubuntu:22.04`, `debian:bo
 | Languages | Go, Rust (rustup), Node.js LTS (nvm) |
 | Editors | Neovim, lazygit |
 | Neovim tooling | tree-sitter-cli, ImageMagick, ghostscript, tectonic, mermaid-cli (`mmdc`) |
-| Shell | Oh My Zsh, zsh-autosuggestions, zsh-syntax-highlighting, Powerlevel10k |
+| Shell | Oh My Zsh, zsh-autosuggestions, zsh-syntax-highlighting, Starship |
+| Agent | pi CLI and its extensions, configured from `pi-settings.json` / `pi-models.json` |
 
 On Linux, if `nvim` is absent it is built from source (`neovim/neovim`, `stable` branch) into `/usr/local`.
 
@@ -102,7 +104,8 @@ tmux kill-server
 |------|--------|
 | `init.lua`, `lua/` | `~/.config/nvim` → symlinked to the repo root |
 | `config.zsh` | copied to `~/.zshrc` |
-| `p10k.zsh` | symlinked to `~/.p10k.zsh` |
+| `starship.toml` | symlinked to `~/.config/starship.toml` |
+| `pi-settings.json`, `pi-models.json` | merged into `~/.pi/agent/settings.json` / `models.json` |
 | `tmux.conf` | symlinked to `~/.tmux.conf` |
 | `ghostty.config` | symlinked to `~/.config/ghostty/config` |
 | `kaku.lua` | symlinked to `~/.config/kaku/kaku.lua` (deployed by `--kaku`) |
@@ -190,10 +193,12 @@ Built on [LazyVim](https://www.lazyvim.org/). Plugins are declared under `lua/pl
 
 ## Shell
 
-- Oh My Zsh with Powerlevel10k (`ZSH_THEME="powerlevel10k/powerlevel10k"`).
+- Oh My Zsh as the plugin/completion framework (`ZSH_THEME=""`); the prompt theme is Starship.
 - Plugins: git, fzf, docker, kubectl, zsh-autosuggestions, zsh-syntax-highlighting (the old `z` plugin is gone).
 - zoxide provides `z` / `zi`; `config.zsh` runs `eval "$(zoxide init zsh)"` when the binary is present.
 - `unsetopt beep listbeep` avoids the BEL/visual-bell flash on failed completion.
+- Starship is initialized from `config.zsh` and reads the repo-owned `~/.config/starship.toml`;
+  this replaces the old Powerlevel10k prompt (git/status/runtime segments).
 - Aliases include `ls`/`ll` → `eza`, `k` → `kubectl`, `c` → `ccat`, `ghcs`/`ghce` for GitHub Copilot.
 
 ## Tmux
@@ -209,21 +214,15 @@ Standalone `tmux.conf` (not based on a third-party framework):
 
 ## pi agent setup
 
-`pi-init.sh` bootstraps the [pi](https://github.com/) coding agent separately from the main installer:
+The full `./install.sh` run now bootstraps the [pi](https://github.com/) coding agent; there is no
+separate `pi-init.sh`. It is idempotent and will:
 
-```bash
-./pi-init.sh
-```
+1. Install `@earendil-works/pi-coding-agent` via npm (Node.js is already installed by the main script).
+2. Merge `pi-settings.json` into `~/.pi/agent/settings.json` (only missing keys are added).
+3. Merge `pi-models.json` providers into `~/.pi/agent/models.json`.
+4. Install the extensions listed in `PI_EXTENSIONS` (subagents, web-access, todo, plan-mode, lsp, usage, simplify, add-dir, autoresearch, plannotator, …).
 
-It is idempotent and will:
-
-1. Ensure Node.js is available (nvm on Linux).
-2. Install `@earendil-works/pi-coding-agent`.
-3. Merge `pi-settings.json` into `~/.pi/agent/settings.json` (only missing keys are added).
-4. Merge `pi-models.json` providers into `~/.pi/agent/models.json`.
-5. Install the extensions listed in `PI_EXTENSIONS` (subagents, web-access, todo, plan-mode, lsp, usage, simplify, add-dir, autoresearch, plannotator, …).
-
-Log: `~/.pi_init.log`.
+Use `PI_SKIP_INSTALL=1 ./install.sh` to skip this step. Log: `~/.dotfiles_install.log`.
 
 ## Other Files
 

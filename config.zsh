@@ -4,6 +4,9 @@
 # Path to your Oh My Zsh installation.
 export ZSH="$HOME/.oh-my-zsh"
 
+# User-local binaries (Starship on Linux, zoxide on Debian/Ubuntu).
+[[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || export PATH="$HOME/.local/bin:$PATH"
+
 # 补全无匹配/歧义时不发 BEL，避免终端 visual bell 闪一下
 unsetopt beep listbeep
 
@@ -11,7 +14,7 @@ unsetopt beep listbeep
 # load a random theme each time Oh My Zsh is loaded, in which case,
 # to know which specific one was loaded, run: echo $RANDOM_THEME
 # See https://github.com/ohmyzsh/ohmyzsh/wiki/Themes
-ZSH_THEME="powerlevel10k/powerlevel10k"
+ZSH_THEME=""
 
 # Set list of themes to pick from when loading at random
 # Setting this variable when ZSH_THEME=random will cause zsh to load
@@ -163,5 +166,10 @@ if command -v zoxide >/dev/null 2>&1; then
   eval "$(zoxide init zsh)"
 fi
 
-# Powerlevel10k instant prompt (should stay at end of .zshrc)
-[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
+# Kaku shell integration: PATH, helpers, autosuggestions and syntax highlighting.
+[[ ":$PATH:" == *":$HOME/.config/kaku/zsh/bin:"* ]] || export PATH="$HOME/.config/kaku/zsh/bin:$PATH"
+[[ -f "$HOME/.config/kaku/zsh/kaku.zsh" ]] && source "$HOME/.config/kaku/zsh/kaku.zsh"
+
+# Starship is owned by this repo; ~/.config/starship.toml is deployed from it.
+# This init runs last so it stays authoritative even if Kaku initialized Starship.
+command -v starship >/dev/null 2>&1 && eval "$(starship init zsh)"

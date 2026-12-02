@@ -30,6 +30,26 @@ TERMINAL_CMD=""
 #   "kaku"    - only install Kaku and deploy its config (macOS only)
 MODE=""
 
+# pi agent setup (integrated from the former pi-init.sh)
+PI_PACKAGE="@earendil-works/pi-coding-agent"
+PI_DIR="${HOME}/.pi/agent"
+PI_SETTINGS_FILE="${WORKDIR}/pi-settings.json"
+PI_MODELS_FILE="${WORKDIR}/pi-models.json"
+PI_EXTENSIONS=(
+    "npm:pi-subagents"
+    "npm:pi-web-access"
+    "npm:@juicesharp/rpiv-ask-user-question"
+    "npm:@juicesharp/rpiv-todo"
+    "npm:@narumitw/pi-plan-mode"
+    "npm:@narumitw/pi-btw"
+    "npm:@narumitw/pi-lsp"
+    "npm:@narumitw/pi-usage"
+    "npm:pi-simplify"
+    "npm:pi-add-dir"
+    "npm:pi-autoresearch"
+    "npm:@plannotator/pi-extension"
+)
+
 # ------------------------------------------------------------
 # Prerequisites prompt
 # ------------------------------------------------------------
@@ -769,6 +789,186 @@ install_nvim_tools() {
     fi
 }
 
+setup_pi() {
+    if [[ "${PI_SKIP_INSTALL:-0}" == "1" ]]; then
+        log_warn "PI_SKIP_INSTALL=1; skipping pi setup"
+        return 0
+    fi
+    if ! command -v npm >/dev/null 2>&1; then
+        log_error "npm is required for pi setup"
+        return 1
+    fi
+
+    pi_install_cli || return 1
+    pi_apply_settings || return 1
+    pi_apply_providers || return 1
+    pi_install_extensions
+}
+
+# ------------------------------------------------------------
+# pi CLI
+# ------------------------------------------------------------
+pi_install_cli() {
+    if command -v pi >/dev/null 2>&1; then
+        log_info "pi already installed: $(pi --version 2>&1 | head -1)"
+        return 0
+    fi
+
+    log_info "Installing pi CLI..."
+    npm install -g "$PI_PACKAGE" || { log_error "npm install -g $PI_PACKAGE failed"; return 1; }
+    log_info "pi installed: $(pi --version 2>&1 | head -1)"
+}
+
+# ------------------------------------------------------------
+# Default settings (merge-only, never overwrites existing keys)
+# pi-settings.json  -> ~/.pi/agent/settings.json
+# pi-models.json    -> ~/.pi/agent/models.json
+# Both mirror the structure of pi's own config files.
+# ------------------------------------------------------------
+pi_apply_settings() {
+    local settings_file="${PI_DIR}/settings.json"
+
+    if [[ ! -f "$PI_SETTINGS_FILE" ]]; then
+        log_warn "Config file not found: $PI_SETTINGS_FILE, skipping"
+        return 0
+    fi
+
+    mkdir -p "$PI_DIR"
+    [[ -f "$settings_file" ]] || printf '{}\n' > "$settings_file"
+
+    log_info "Applying settings from $PI_SETTINGS_FILE..."
+
+    local merged added
+    merged="$(mktemp)"
+    added="$(PI_SETTINGS_FILE="$PI_SETTINGS_FILE" PI_MERGED="$merged" node -e '
+        const fs = require("fs");
+        const settings = JSON.parse(fs.readFileSync(0, "utf8"));
+        const defaults = JSON.parse(fs.readFileSync(process.env.PI_SETTINGS_FILE, "utf8"));
+        const added = [];
+        for (const [key, value] of Object.entries(defaults)) {
+            if (!(key in settings)) {
+                settings[key] = value;
+                added.push(key);
+            }
+        }
+        fs.writeFileSync(process.env.PI_MERGED, JSON.stringify(settings, null, 2) + "\n");
+        process.stdout.write(added.join(" "));
+    ' < "$settings_file" 2>/dev/null)" || { rm -f "$merged"; log_error "failed to merge settings (invalid JSON in $settings_file or $PI_SETTINGS_FILE)"; return 1; }
+
+    if [[ -z "$added" ]]; then
+        rm -f "$merged"
+        log_info "Settings already present"
+        return 0
+    fi
+
+    cp "$settings_file" "${settings_file}.bak.$(date +%Y%m%d%H%M%S)"
+    mv "$merged" "$settings_file"
+    log_info "Settings added: $added"
+}
+
+# ------------------------------------------------------------
+# Custom providers (merge-only, keyed by provider id and model id)
+# ------------------------------------------------------------
+pi_apply_providers() {
+    local models_file="${PI_DIR}/models.json"
+
+    if [[ ! -f "$PI_MODELS_FILE" ]]; then
+        log_warn "Config file not found: $PI_MODELS_FILE, skipping"
+        return 0
+    fi
+
+    mkdir -p "$PI_DIR"
+    [[ -f "$models_file" ]] || printf '{}\n' > "$models_file"
+
+    log_info "Applying providers from $PI_MODELS_FILE..."
+
+    local merged added
+    merged="$(mktemp)"
+    added="$(PI_MODELS_FILE="$PI_MODELS_FILE" PI_MERGED="$merged" node -e '
+        const fs = require("fs");
+        const models = JSON.parse(fs.readFileSync(0, "utf8"));
+        const config = JSON.parse(fs.readFileSync(process.env.PI_MODELS_FILE, "utf8"));
+        models.providers ??= {};
+        const added = [];
+        for (const [id, definition] of Object.entries(config.providers ?? {})) {
+            const existing = models.providers[id];
+            if (!existing) {
+                models.providers[id] = definition;
+                added.push(id);
+                continue;
+            }
+            const known = new Set((existing.models ?? []).map((model) => model.id));
+            const newModels = (definition.models ?? []).filter((model) => !known.has(model.id));
+            if (newModels.length > 0) {
+                existing.models = [...(existing.models ?? []), ...newModels];
+                added.push(id + "(+" + newModels.map((model) => model.id).join(",") + ")");
+            }
+        }
+        fs.writeFileSync(process.env.PI_MERGED, JSON.stringify(models, null, 2) + "\n");
+        process.stdout.write(added.join(" "));
+    ' < "$models_file" 2>/dev/null)" || { rm -f "$merged"; log_error "failed to merge providers (invalid JSON in $models_file or $PI_MODELS_FILE)"; return 1; }
+
+    if [[ -z "$added" ]]; then
+        rm -f "$merged"
+        log_info "Providers already present"
+        return 0
+    fi
+
+    cp "$models_file" "${models_file}.bak.$(date +%Y%m%d%H%M%S)"
+    mv "$merged" "$models_file"
+    log_info "Providers added: $added"
+}
+
+# ------------------------------------------------------------
+# pi extensions
+# ------------------------------------------------------------
+pi_install_extensions() {
+    log_info "Installing pi extensions..."
+
+    local installed
+    installed="$(pi list 2>/dev/null || true)"
+
+    for ext in "${PI_EXTENSIONS[@]}"; do
+        if printf '%s\n' "$installed" | grep -qF "  $ext"; then
+            log_info "Already installed (pi): $ext"
+        else
+            log_info "Installing (pi): $ext"
+            pi install "$ext" || log_warn "pi install failed: $ext"
+        fi
+    done
+}
+
+# ------------------------------------------------------------
+# Starship prompt
+# ------------------------------------------------------------
+install_starship() {
+    if command -v starship >/dev/null 2>&1; then
+        log_info "Starship already installed: $(starship --version | head -1)"
+        return 0
+    fi
+
+    log_info "Installing Starship..."
+    if [[ "$OS" == "Darwin" ]]; then
+        ensure_pkg starship || { log_warn "brew install starship failed"; return 1; }
+    else
+        local bin_dir="$HOME/.local/bin"
+        mkdir -p "$bin_dir"
+        if ! curl -fsSL https://starship.rs/install.sh | sh -s -- -y -b "$bin_dir"; then
+            log_warn "Starship installer failed"
+            return 1
+        fi
+    fi
+
+    hash -r 2>/dev/null || true
+    command -v starship >/dev/null 2>&1 || { log_warn "Starship not found after install"; return 1; }
+    log_info "Starship installed: $(starship --version | head -1)"
+    return 0
+}
+
+setup_starship_config() {
+    deploy_config_link "${WORKDIR}/starship.toml" "$HOME/.config/starship.toml" "Starship config"
+}
+
 # ------------------------------------------------------------
 # Zsh setup (Oh My Zsh + plugins + config)
 # ------------------------------------------------------------
@@ -803,15 +1003,6 @@ setup_zsh() {
         log_info "zsh-syntax-highlighting already installed"
     fi
 
-    # Powerlevel10k theme
-    if [[ ! -d "${zsh_custom}/themes/powerlevel10k" ]]; then
-        log_info "Cloning Powerlevel10k..."
-        git clone --depth=1 https://github.com/romkatv/powerlevel10k.git "${zsh_custom}/themes/powerlevel10k" \
-            || log_warn "Powerlevel10k clone failed"
-    else
-        log_info "Powerlevel10k already installed"
-    fi
-
     # Deploy .zshrc from template
     if [[ -f "$HOME/.zshrc" && ! -L "$HOME/.zshrc" ]]; then
         if [[ "${NONINTERACTIVE:-0}" == "1" ]]; then
@@ -834,7 +1025,7 @@ setup_zsh() {
                     ;;
                 *)
                     log_info "Skipping .zshrc deployment (user declined)"
-                    # Continue to p10k setup below (do NOT return early)
+                    # Continue with the rest of the environment setup
                     ;;
             esac
         fi
@@ -847,26 +1038,6 @@ setup_zsh() {
             printf '\n# CodeBuddy terminal command path\nexport CODEBUDDY_CMD="%s"\n' "$TERMINAL_CMD" >> "$HOME/.zshrc"
             log_info "Set CODEBUDDY_CMD=$TERMINAL_CMD in .zshrc"
         fi
-    fi
-
-    # Deploy p10k.zsh config (symlink from dotfiles)
-    local p10k_src="${WORKDIR}/p10k.zsh"
-    local p10k_link="$HOME/.p10k.zsh"
-    if [[ -f "$p10k_src" ]]; then
-        if [[ -L "$p10k_link" ]] && [[ "$(readlink "$p10k_link")" == "$p10k_src" ]]; then
-            log_info ".p10k.zsh symlink already correct"
-        else
-            if [[ -f "$p10k_link" && ! -L "$p10k_link" ]]; then
-                local backup
-                backup="${p10k_link}.bak.$(date +%Y%m%d%H%M%S)"
-                log_info "Backing up existing .p10k.zsh to $backup"
-                mv "$p10k_link" "$backup"
-            fi
-            ln -sf "$p10k_src" "$p10k_link"
-            log_info "Created symlink: .p10k.zsh -> $p10k_src"
-        fi
-    else
-        log_warn "p10k.zsh not found in dotfiles, skipping symlink"
     fi
 
     log_info "Zsh setup complete"
@@ -1153,6 +1324,7 @@ main() {
     update_pkg_cache
     install_core_packages
     install_zoxide || log_warn "zoxide setup failed (non-critical)"
+    install_starship || log_warn "Starship is not installed; the config is still deployed"
 
     # tmux.conf needs >= 3.5; distro packages are often older, so this may
     # remove the packaged tmux and build from source instead.
@@ -1162,6 +1334,7 @@ main() {
     install_go
     install_rust
     install_node
+    setup_pi || log_warn "pi setup failed (non-critical)"
 
     # shfmt needs go for the fallback path, so install it after Go
     install_shfmt
@@ -1173,6 +1346,7 @@ main() {
 
     log_info "========== Configuring Environment =========="
     setup_zsh
+    setup_starship_config
     setup_tmux
     setup_neovim_config
     setup_ghostty_config
