@@ -39,9 +39,11 @@ The script will install and configure: Go, Rust, Node.js (nvm), Neovim, lazygit,
 
 | Flag | Description |
 |------|-------------|
-| `--terminal-cmd <path>` | Append `export CODEBUDDY_CMD="<path>"` to `~/.zshrc` (used by `coder/claudecode.nvim` as `terminal_cmd`). |
-| `--kaku` | **Exclusive** profile (macOS only): install Kaku + its terminal fonts via Homebrew and deploy `kaku.lua` + `kaku.tmux.conf` only. Cannot be combined with `--terminal-cmd`. |
-| `-h`, `--help` | Print usage and exit without installing anything. Any unknown flag now errors out (exit 1) instead of falling through to a full install. |
+| `--link-skills` | **Exclusive** command: interactively select skills under `~/.agents/skills` and symlink them into `~/.claude/skills`. Installs nothing. See [Skills](#skills). |
+| `--target DIR` | With `--link-skills`: destination directory for the skill symlinks (default `~/.claude/skills`). |
+| `--terminal-cmd <path>` | Append `export CODEBUDDY_CMD="<path>"` to `~/.zshrc` (used by `coder/claudecode.nvim` as `terminal_cmd`). Full install only. |
+| `--kaku` | **Exclusive** profile (macOS only): install Kaku + its terminal fonts via Homebrew and deploy `kaku.lua` + `kaku.tmux.conf` only. Cannot be combined with `--terminal-cmd` or `--link-skills`. |
+| `-h`, `--help`, `help` | Print complete usage and exit without installing anything. Unknown flags and invalid combinations error out (exit 1) instead of falling through to a full install. |
 
 ### Non-interactive mode
 
@@ -103,18 +105,47 @@ tmux kill-server
 
 ## Config Files
 
+### Shell
+
 | File | Target |
 |------|--------|
-| `init.lua`, `lua/` | `~/.config/nvim` → symlinked to the repo root |
 | `config.zsh` | copied to `~/.zshrc` |
 | `starship.toml` | symlinked to `~/.config/starship.toml` |
-| `pi-settings.json`, `pi-models.json` | merged into `~/.pi/agent/settings.json` / `models.json` |
+
+### Terminal
+
+| File | Target |
+|------|--------|
 | `tmux.conf` | symlinked to `~/.tmux.conf` |
 | `ghostty.config` | symlinked to `~/.config/ghostty/config` |
 | `kaku.lua` | symlinked to `~/.config/kaku/kaku.lua` (deployed by `--kaku`) |
 | `kaku.tmux.conf` | symlinked to `~/.config/kaku/tmux/kaku.tmux.conf` (deployed by `--kaku`) |
 
+### Editor
+
+| File | Target |
+|------|--------|
+| `init.lua`, `lua/` | `~/.config/nvim` → symlinked to the repo root |
+
+### Agent
+
+| File | Target |
+|------|--------|
+| `pi-settings.json`, `pi-models.json` | merged into `~/.pi/agent/settings.json` / `models.json` |
+| skills under `~/.agents/skills` | selected `SKILL.md` directories symlinked to `~/.claude/skills` via `--link-skills` |
+
 `install.sh` backs up any pre-existing regular file before replacing it (`.bak.<timestamp>`), so re-running is safe.
+
+## Skills
+
+`--link-skills` replaces the former standalone `link-skills.sh`. It scans `~/.agents/skills` recursively for `SKILL.md`, lists every skill (sorted by name) with its status, and symlinks the ones you select into the target directory.
+
+```bash
+./install.sh --link-skills                          # target: ~/.claude/skills
+./install.sh --link-skills --target ~/.codex/skills # custom target
+```
+
+Selection accepts comma-separated numbers and ranges (`1,3,5-8`), plus `all` and `none`. An interactive terminal is required; cancelling makes no changes. Skills already linked to the same source are reported as such, and existing entries from other sources or duplicate skill names are never overwritten. This mode installs no packages and deploys no dotfiles. See `./install.sh help` for the full option list.
 
 ## Terminal
 

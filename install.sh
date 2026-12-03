@@ -18,26 +18,25 @@ log_warn()  { printf '[%s] WARN:  %s\n' "$(log_ts)" "$*" | tee -a "$LOG_FILE"; }
 log_error() { printf '[%s] ERROR: %s\n' "$(log_ts)" "$*" | tee -a "$LOG_FILE"; }
 
 # ------------------------------------------------------------
-# Global variables
+# Configuration
 # ------------------------------------------------------------
+# General — paths, platform detection and one-shot command selection.
 export WORKDIR
 WORKDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export OS=""
 SUPPORTED_RELEASES=("ubuntu" "debian" "fedora" "tencentos")
 TERMINAL_CMD=""
-# MODE selects an exclusive installation profile:
-#   ""        - full dotfiles install (default, unchanged behaviour)
-#   "kaku"    - only install Kaku and deploy its config (macOS only)
+# MODE selects an exclusive command: "" (full install), "kaku" or "link-skills".
 MODE=""
 
-# Pinned Maple Mono NF CN release — the primary font of ghostty.config and
-# kaku.lua. The archive is ~150MB, so only terminal-relevant weights are
-# extracted from it.
+# Terminal fonts — pinned Maple Mono NF CN release, the primary font of
+# ghostty.config and kaku.lua. The archive is ~150MB, so only
+# terminal-relevant weights are extracted from it.
 MAPLE_FONT_VERSION="v7.9"
 MAPLE_FONT_ZIP="MapleMono-NF-CN-unhinted.zip"
 MAPLE_FONT_WEIGHTS=(Regular Medium SemiBold Bold Italic MediumItalic SemiBoldItalic BoldItalic)
 
-# pi agent setup (integrated from the former pi-init.sh)
+# pi agent (integrated from the former pi-init.sh)
 PI_PACKAGE="@earendil-works/pi-coding-agent"
 PI_DIR="${HOME}/.pi/agent"
 PI_SETTINGS_FILE="${WORKDIR}/pi-settings.json"
@@ -57,38 +56,61 @@ PI_EXTENSIONS=(
     "npm:@plannotator/pi-extension"
 )
 
+# Skills — --link-skills discovers SKILL.md files under SOURCE and lets the
+# user symlink selected ones flat into TARGET.
+SKILLS_SOURCE_DIR="${HOME}/.agents/skills"
+SKILLS_TARGET_DIR="${HOME}/.claude/skills"
+
 # ------------------------------------------------------------
 # Usage / help
 # ------------------------------------------------------------
 usage() {
     cat <<'EOF'
-Idempotent dotfiles installer.
+Idempotent dotfiles installer and configuration manager.
 Supported: macOS (Homebrew), Ubuntu, Debian, Fedora, TencentOS.
 Re-running is safe — anything already installed is skipped.
 
-Usage: ./install.sh [options]
+Usage: ./install.sh [command|options]
+
+Exclusive commands (at most one; none = full install):
+  --kaku                  macOS only: install Kaku + terminal fonts and deploy
+                          kaku.lua + kaku.tmux.conf. Skips zsh, tmux, Neovim,
+                          languages and every other full-install step.
+  --link-skills           Interactively select SKILL.md files found under
+                          ~/.agents/skills and symlink them flat into
+                          ~/.claude/skills (or --target DIR). Installs nothing.
 
 Options:
-  --kaku                  Exclusive profile (macOS only): install Kaku and its
-                          terminal fonts, deploy kaku.lua + kaku.tmux.conf only.
-                          Skips every other step (zsh, tmux, Neovim, languages).
-                          Cannot be combined with --terminal-cmd.
   --terminal-cmd <path>   Append export CODEBUDDY_CMD="<path>" to ~/.zshrc
                           (used by coder/claudecode.nvim as terminal_cmd).
-  -h, --help              Show this help and exit without installing.
+                          Full install only.
+  --target DIR            With --link-skills: destination for skill symlinks
+                          (default: ~/.claude/skills).
+  -h, --help, help        Show this help and exit without doing anything.
 
 Environment variables:
-  NONINTERACTIVE=1        Skip the initial Enter prompt and auto-backup ~/.zshrc.
+  NONINTERACTIVE=1        Full install: skip the initial Enter prompt and
+                          auto-backup ~/.zshrc.
   KAKU_SKIP_INSTALL=1     With --kaku: deploy the config without installing
                           the app.
-  PI_SKIP_INSTALL=1       Skip the pi agent setup during a full install.
-  SKIP_FONTS=1            Skip the font installation step (both profiles).
+  PI_SKIP_INSTALL=1       Full install: skip the pi agent setup (useful in CI).
+  SKIP_FONTS=1            Skip font installation (full install and --kaku).
+
+What the full install does:
+  Installs Go, Rust, Node.js (nvm), Neovim, lazygit, zsh (Oh My Zsh), Starship,
+  the pi agent, tmux (>= 3.5, built from source when needed) and terminal fonts.
+  Deploys ~/.zshrc, starship.toml, tmux.conf, ghostty.config, the Neovim config
+  and the pi agent config. Existing regular files are backed up first.
 
 Examples:
-  ./install.sh                              # full install
-  ./install.sh --kaku                       # Kaku + fonts + config
+  ./install.sh                                  # full install
+  ./install.sh --terminal-cmd /opt/bin/agent     # full install + terminal_cmd
+  NONINTERACTIVE=1 SKIP_FONTS=1 ./install.sh     # unattended full install
+  ./install.sh --kaku                           # Kaku + fonts + config
   KAKU_SKIP_INSTALL=1 SKIP_FONTS=1 ./install.sh --kaku   # config only
-  NONINTERACTIVE=1 ./install.sh             # unattended full install
+  ./install.sh --link-skills                    # pick skills interactively
+  ./install.sh --link-skills --target ~/.codex/skills
+  ./install.sh help                             # this help
 
 The install log is written to ~/.dotfiles_install.log.
 EOF
@@ -99,7 +121,7 @@ EOF
 # ------------------------------------------------------------
 print_prerequisites() {
     # Exclusive profiles are one-shot commands; don't block them on an Enter prompt.
-    if [[ "$MODE" == "kaku" ]]; then
+    if [[ "$MODE" == "kaku" || "$MODE" == "link-skills" ]]; then
         return 0
     fi
 
@@ -1427,22 +1449,245 @@ prompt_chsh() {
 }
 
 # ------------------------------------------------------------
+# Link skills (--link-skills), merged from the former link-skills.sh
+# ------------------------------------------------------------
+link_skills() {
+    local source_dir="$SKILLS_SOURCE_DIR"
+    local target_dir="$SKILLS_TARGET_DIR"
+    local -a names=() srcs=() rels=() status=() selectable=() selected=()
+
+    if [[ -z "$target_dir" ]]; then
+        log_error "--target must not be empty"
+        return 2
+    fi
+    if [[ -e "$target_dir" && ! -d "$target_dir" ]]; then
+        log_error "Target exists but is not a directory: $target_dir"
+        return 2
+    fi
+    if [[ ! -d "$source_dir" ]]; then
+        log_error "Skills source directory not found: $source_dir"
+        return 1
+    fi
+
+    # Sort by skill name, not path, so @scope and top-level skills interleave.
+    local skill_md skill_dir
+    while IFS= read -r skill_md; do
+        skill_dir="${skill_md%/SKILL.md}"
+        # Physical paths keep generated links valid through symlinked parents.
+        skill_dir="$(cd "$skill_dir" && pwd -P)"
+        names+=("${skill_dir##*/}")
+        srcs+=("$skill_dir")
+        rels+=("${skill_dir#"$source_dir"/}")
+    done < <(
+        find "$source_dir" -type f -name SKILL.md -print |
+            while IFS= read -r md; do
+                dir="${md%/SKILL.md}"
+                printf '%s\t%s\n' "${dir##*/}" "$md"
+            done |
+            LC_ALL=C sort -t $'\t' -k1,1 |
+            cut -f2-
+    )
+
+    local count=${#names[@]}
+    if ((count == 0)); then
+        printf 'No SKILL.md found under %s.\n' "$source_dir"
+        return 0
+    fi
+
+    local ready=0 linked=0 existing=0 conflict=0 selectable_count=0
+    local i j name src dest duplicate same_source link_target resolved answer token first last n
+    for ((i = 0; i < count; i++)); do
+        name="${names[$i]}"
+        src="${srcs[$i]}"
+        selected[i]=0
+
+        duplicate=0
+        for ((j = 0; j < count; j++)); do
+            if ((i != j)) && [[ "${names[$j]}" == "$name" ]]; then
+                duplicate=1
+                break
+            fi
+        done
+        if ((duplicate)); then
+            status[i]='源内同名冲突'
+            selectable[i]=0
+            conflict=$((conflict + 1))
+            continue
+        fi
+
+        dest="$target_dir/$name"
+        same_source=0
+        if [[ -L "$dest" ]]; then
+            link_target="$(readlink "$dest")"
+            if [[ "$link_target" != /* ]]; then
+                link_target="${dest%/*}/$link_target"
+            fi
+            resolved="$(cd "$link_target" 2>/dev/null && pwd -P || true)"
+            if [[ -n "$resolved" && "$resolved" == "$src" ]]; then
+                same_source=1
+            fi
+        fi
+
+        if ((same_source)); then
+            status[i]='已链接到此源'
+            selectable[i]=0
+            linked=$((linked + 1))
+        elif [[ -e "$dest" || -L "$dest" ]]; then
+            status[i]='已存在(其他来源)'
+            selectable[i]=0
+            existing=$((existing + 1))
+        else
+            status[i]='可创建'
+            selectable[i]=1
+            ready=$((ready + 1))
+            selectable_count=$((selectable_count + 1))
+        fi
+    done
+
+    printf '\n可用技能（源：%s）：\n' "$source_dir"
+    for ((i = 0; i < count; i++)); do
+        printf ' %2d) %-40s %-40s %s\n' "$((i + 1))" "${names[$i]}" "${rels[$i]}" "${status[$i]}"
+    done
+    printf '\n共 %d 个技能：可创建 %d，已链接 %d，已存在(其他来源) %d，源内同名冲突 %d。\n' \
+        "$count" "$ready" "$linked" "$existing" "$conflict"
+
+    if ((selectable_count == 0)); then
+        printf '没有可创建的技能，退出。\n'
+        return 0
+    fi
+
+    if [[ ! -t 0 ]]; then
+        printf 'Error: interactive terminal required for selection.\n' >&2
+        return 2
+    fi
+
+    printf '选择编号（如 1,3,5-8；all=全部可创建；none=取消）: '
+    if ! IFS= read -r answer; then
+        printf '\n'
+        return 0
+    fi
+    answer="${answer//[[:space:]]/}"
+
+    case "$answer" in
+        ''|none)
+            printf '已取消，未做任何更改。\n'
+            return 0
+            ;;
+    esac
+
+    if [[ "$answer" == all ]]; then
+        for ((i = 0; i < count; i++)); do
+            if ((selectable[i])); then
+                selected[i]=1
+            fi
+        done
+    else
+        IFS=',' read -r -a tokens <<< "$answer"
+        local token_pattern='^[0-9]+(-[0-9]+)?$'
+        for token in "${tokens[@]}"; do
+            if [[ ! "$token" =~ $token_pattern ]]; then
+                printf '无效选择：%s（仅支持编号或范围，如 1,3,5-8）。\n' "$token" >&2
+                return 2
+            fi
+            first="${token%%-*}"
+            last="${token##*-}"
+            if ((first > last)); then
+                printf '无效范围：%s（起始编号不能大于结束编号）。\n' "$token" >&2
+                return 2
+            fi
+            for ((n = first; n <= last; n++)); do
+                if ((n < 1 || n > count)); then
+                    printf '编号越界：%s（有效范围 1-%d）。\n' "$n" "$count" >&2
+                    return 2
+                fi
+                if ! ((selectable[$((n - 1))])); then
+                    printf '编号不可选：%s（状态为 %s）。\n' "$n" "${status[$((n - 1))]}" >&2
+                    return 2
+                fi
+                selected[n - 1]=1
+            done
+        done
+    fi
+
+    if [[ ! -d "$target_dir" ]]; then
+        if ! mkdir -p "$target_dir"; then
+            printf 'Error: cannot create target directory: %s\n' "$target_dir" >&2
+            return 1
+        fi
+    fi
+
+    local created=0 skipped=0 failed=0
+    for ((i = 0; i < count; i++)); do
+        if ! ((selected[i])); then
+            continue
+        fi
+        name="${names[$i]}"
+        src="${srcs[$i]}"
+        dest="$target_dir/$name"
+        # Re-check right before linking: the target may have changed while the user was choosing.
+        if [[ -e "$dest" || -L "$dest" ]]; then
+            printf '跳过 %s：目标已存在，未覆盖。\n' "$name"
+            skipped=$((skipped + 1))
+            continue
+        fi
+        if ln -s "$src" "$dest"; then
+            printf '已创建 %s -> %s\n' "$dest" "$src"
+            created=$((created + 1))
+        else
+            printf '失败 %s：无法创建软链。\n' "$name" >&2
+            failed=$((failed + 1))
+        fi
+    done
+
+    printf '\n完成：已创建 %d，跳过 %d，失败 %d。\n' "$created" "$skipped" "$failed"
+    ((failed == 0))
+}
+
+# ------------------------------------------------------------
 # Main
 # ------------------------------------------------------------
 main() {
     # Parse arguments
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            -h|--help)
+            -h|--help|help)
                 # Print help and exit before any side effect (no log, no install).
                 usage
                 exit 0
                 ;;
             --kaku)
+                if [[ "$MODE" == "link-skills" ]]; then
+                    log_error "--kaku and --link-skills are mutually exclusive"
+                    exit 1
+                fi
                 MODE="kaku"
                 shift
                 ;;
+            --link-skills)
+                if [[ "$MODE" == "kaku" ]]; then
+                    log_error "--kaku and --link-skills are mutually exclusive"
+                    exit 1
+                fi
+                MODE="link-skills"
+                shift
+                ;;
+            --target)
+                if [[ "$MODE" != "link-skills" ]]; then
+                    log_error "--target is only valid with --link-skills"
+                    exit 1
+                fi
+                if [[ $# -lt 2 || -z "${2:-}" ]]; then
+                    log_error "--target requires a directory argument"
+                    exit 1
+                fi
+                SKILLS_TARGET_DIR="$2"
+                shift 2
+                ;;
             --terminal-cmd)
+                if [[ -n "$MODE" ]]; then
+                    log_error "--terminal-cmd cannot be combined with --$MODE"
+                    exit 1
+                fi
                 if [[ $# -lt 2 || -z "${2:-}" ]]; then
                     log_error "--terminal-cmd requires a path argument"
                     usage >&2
@@ -1461,10 +1706,11 @@ main() {
         esac
     done
 
-    # Exclusive profiles must not be combined with the options of the full install.
-    if [[ "$MODE" == "kaku" && -n "$TERMINAL_CMD" ]]; then
-        log_error "--$MODE is exclusive and cannot be combined with --terminal-cmd"
-        exit 1
+    # --link-skills is a standalone interactive command: no package checks,
+    # no system detection, no config deployment.
+    if [[ "$MODE" == "link-skills" ]]; then
+        link_skills
+        return 0
     fi
 
     print_prerequisites
