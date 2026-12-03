@@ -21,7 +21,7 @@ run_ubuntu_like() {
       apt-get install -y curl git sudo ca-certificates gnupg make gcc g++ cmake ninja-build gettext unzip
       # speed-up: ensure a dummy nvim to skip source build during test
       ln -sf /bin/true /usr/local/bin/nvim || true
-      printf "\n" | SKIP_CHSH=1 PI_SKIP_INSTALL=1 SKIP_FONTS=1 ./install.sh
+      printf "\n" | PI_SKIP_INSTALL=1 SKIP_FONTS=1 ./install.sh
     '
 }
 
@@ -35,7 +35,7 @@ run_fedora() {
       dnf -y install curl git sudo which make gcc gcc-c++ cmake gettext-devel ninja-build unzip
       # speed-up: ensure a dummy nvim to skip source build during test
       ln -sf /bin/true /usr/local/bin/nvim || true
-      printf "\n" | SKIP_CHSH=1 PI_SKIP_INSTALL=1 SKIP_FONTS=1 ./install.sh
+      printf "\n" | PI_SKIP_INSTALL=1 SKIP_FONTS=1 ./install.sh
     '
 }
 
