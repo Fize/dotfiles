@@ -33,7 +33,7 @@ cd ~/dotfiles
 ./install.sh
 ```
 
-The script will install and configure: Go, Rust, Node.js (nvm), Neovim, lazygit, zsh (Oh My Zsh), Starship, the pi agent, tmux, and related tools. All operations are idempotent — safe to re-run.
+The script will install and configure: Go, Rust, Node.js (nvm), Neovim, lazygit, zsh (Oh My Zsh), Starship, the pi agent, tmux, the terminal fonts, and on macOS the [Kaku](#kaku) terminal (reuses an existing install). All operations are idempotent — safe to re-run.
 
 ### Options
 
@@ -42,7 +42,7 @@ The script will install and configure: Go, Rust, Node.js (nvm), Neovim, lazygit,
 | `--link-skills` | **Exclusive** command: interactively select skills under `~/.agents/skills` and symlink them into `~/.claude/skills`. Installs nothing. See [Skills](#skills). |
 | `--target DIR` | With `--link-skills`: destination directory for the skill symlinks (default `~/.claude/skills`). |
 | `--terminal-cmd <path>` | Append `export CODEBUDDY_CMD="<path>"` to `~/.zshrc` (used by `coder/claudecode.nvim` as `terminal_cmd`). Full install only. |
-| `--kaku` | **Exclusive** profile (macOS only): install Kaku + its terminal fonts via Homebrew and deploy `kaku.lua` + `kaku.tmux.conf` only. Cannot be combined with `--terminal-cmd` or `--link-skills`. |
+| `--kaku` | **Exclusive** profile (macOS only): install Kaku + its terminal fonts via Homebrew and deploy `kaku.lua` + `kaku.tmux.conf` only, skipping every other step. The full install already does this on macOS, so this profile is only needed to install Kaku without the rest. Cannot be combined with `--terminal-cmd` or `--link-skills`. |
 | `-h`, `--help`, `help` | Print complete usage and exit without installing anything. Unknown flags and invalid combinations error out (exit 1) instead of falling through to a full install. |
 
 ### Non-interactive mode
@@ -51,10 +51,11 @@ The script will install and configure: Go, Rust, Node.js (nvm), Neovim, lazygit,
 NONINTERACTIVE=1 ./install.sh     # skip the initial Enter prompt, auto-backup ~/.zshrc
 ```
 
-`--kaku` never prompts for Enter, and honours `KAKU_SKIP_INSTALL=1` to deploy the config
-without installing the app. The full install honours `PI_SKIP_INSTALL=1` to skip the pi agent
-setup (useful in CI). `SKIP_FONTS=1` skips the font step in both profiles (the Docker
-integration tests use it, since nothing in CI renders text):
+`--kaku` never prompts for Enter. Both the full install (on macOS) and `--kaku` honour
+`KAKU_SKIP_INSTALL=1` to deploy the config without installing the app. The full install
+honours `PI_SKIP_INSTALL=1` to skip the pi agent setup (useful in CI). `SKIP_FONTS=1` skips
+the font step in both profiles (the Docker integration tests use it, since nothing in CI
+renders text):
 
 ```bash
 ./install.sh --kaku                                      # install Kaku + fonts + config
@@ -118,8 +119,8 @@ tmux kill-server
 |------|--------|
 | `tmux.conf` | symlinked to `~/.tmux.conf` |
 | `ghostty.config` | symlinked to `~/.config/ghostty/config` |
-| `kaku.lua` | symlinked to `~/.config/kaku/kaku.lua` (deployed by `--kaku`) |
-| `kaku.tmux.conf` | symlinked to `~/.config/kaku/tmux/kaku.tmux.conf` (deployed by `--kaku`) |
+| `kaku.lua` | symlinked to `~/.config/kaku/kaku.lua` (macOS: deployed by the full install and `--kaku`) |
+| `kaku.tmux.conf` | symlinked to `~/.config/kaku/tmux/kaku.tmux.conf` (macOS: deployed by the full install and `--kaku`) |
 
 ### Editor
 
@@ -149,8 +150,9 @@ Selection accepts comma-separated numbers and ranges (`1,3,5-8`), plus `all` and
 
 ## Terminal
 
-Ghostty is the primary configured terminal. Kaku is available through the `--kaku` profile
-(see below). Also usable: iTerm2, Windows Terminal.
+Ghostty is the primary configured terminal. Kaku is installed and configured automatically on
+macOS by the full install, or on demand through the `--kaku` profile (see below). Also usable:
+iTerm2, Windows Terminal.
 
 The Ghostty config sets:
 
@@ -182,16 +184,17 @@ with `brew install --cask font-maple-mono-nf-cn` or by dropping the `.ttf` files
 
 ## Kaku
 
-Kaku is a macOS-only terminal with an AI assistant and a system-wide hotkey drawer.
-Install and deploy its config with:
+Kaku is a macOS-only terminal with an AI assistant and a system-wide hotkey drawer. The full
+install does this on macOS, and `--kaku` does it standalone:
 
 ```bash
-cd ~/dotfiles && ./install.sh --kaku
+cd ~/dotfiles && ./install.sh              # full install, includes Kaku on macOS
+cd ~/dotfiles && ./install.sh --kaku       # Kaku + its config only
 ```
 
-`--kaku` is an exclusive profile: it installs the `kaku` Homebrew cask and the terminal fonts
-(skip the app with `KAKU_SKIP_INSTALL=1` and the fonts with `SKIP_FONTS=1` for config-only
-runs) and deploys two repo-owned files:
+Either way the installer detects the platform first (non-macOS just skips Kaku with an
+`INFO` line) and checks `brew list --cask kaku`: an existing install is reported and left
+alone, so re-running never reinstalls the app. It then deploys two repo-owned files:
 
 | Source | Target |
 |--------|--------|
@@ -208,9 +211,13 @@ defaults and Kaku-only overrides:
   `quit_when_all_windows_are_closed = false`: Kaku ships no mux server and restores
   tabs/panes itself.
 
+If the cask install fails, the config is still deployed and the run continues with a warning;
+skip the app with `KAKU_SKIP_INSTALL=1` and the fonts with `SKIP_FONTS=1` for config-only runs.
+
 The installer does not launch Kaku. Start it with `open -a Kaku` and reload the config
 with `Cmd+R` (or restart the app). Kaku may rewrite these files on config-version
-upgrades; re-run `./install.sh --kaku` to restore the symlinks if that happens.
+upgrades; re-run `./install.sh` (or `./install.sh --kaku`) to restore the symlinks if that
+happens.
 
 ## Neovim
 

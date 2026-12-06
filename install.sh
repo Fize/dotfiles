@@ -75,7 +75,9 @@ Usage: ./install.sh [command|options]
 Exclusive commands (at most one; none = full install):
   --kaku                  macOS only: install Kaku + terminal fonts and deploy
                           kaku.lua + kaku.tmux.conf. Skips zsh, tmux, Neovim,
-                          languages and every other full-install step.
+                          languages and every other full-install step. The full
+                          install already does this on macOS; use --kaku only
+                          when you want Kaku without the rest.
   --link-skills           Interactively select SKILL.md files found under
                           ~/.agents/skills and symlink them flat into
                           ~/.claude/skills (or --target DIR). Installs nothing.
@@ -91,16 +93,18 @@ Options:
 Environment variables:
   NONINTERACTIVE=1        Full install: skip the initial Enter prompt and
                           auto-backup ~/.zshrc.
-  KAKU_SKIP_INSTALL=1     With --kaku: deploy the config without installing
-                          the app.
+  KAKU_SKIP_INSTALL=1     Full install and --kaku on macOS: deploy the config
+                          without installing the app.
   PI_SKIP_INSTALL=1       Full install: skip the pi agent setup (useful in CI).
   SKIP_FONTS=1            Skip font installation (full install and --kaku).
 
 What the full install does:
   Installs Go, Rust, Node.js (nvm), Neovim, lazygit, zsh (Oh My Zsh), Starship,
-  the pi agent, tmux (>= 3.5, built from source when needed) and terminal fonts.
-  Deploys ~/.zshrc, starship.toml, tmux.conf, ghostty.config, the Neovim config
-  and the pi agent config. Existing regular files are backed up first.
+  the pi agent, tmux (>= 3.5, built from source when needed), terminal fonts and,
+  on macOS, the Kaku terminal (skipped when the cask is already installed).
+  Deploys ~/.zshrc, starship.toml, tmux.conf, ghostty.config, kaku.lua,
+  kaku.tmux.conf, the Neovim config and the pi agent config. Existing regular
+  files are backed up first.
 
 Examples:
   ./install.sh                                  # full install
@@ -1357,8 +1361,8 @@ install_terminal_fonts() {
 
 install_kaku() {
     if [[ "$OS" != "Darwin" ]]; then
-        log_error "--kaku is macOS-only"
-        return 1
+        log_info "Skipping Kaku: macOS only"
+        return 0
     fi
     if [[ "${KAKU_SKIP_INSTALL:-0}" == "1" ]]; then
         log_warn "KAKU_SKIP_INSTALL=1; skipping the Kaku package install"
@@ -1382,6 +1386,19 @@ setup_kaku_config() {
     log_info "Setting up Kaku config..."
     deploy_config_link "${WORKDIR}/kaku.lua" "$HOME/.config/kaku/kaku.lua" "Kaku Lua config"
     deploy_config_link "${WORKDIR}/kaku.tmux.conf" "$HOME/.config/kaku/tmux/kaku.tmux.conf" "Kaku tmux config"
+}
+
+# Full-install entry point. Kaku is macOS-only, so every other platform skips
+# quietly; on macOS the cask install is idempotent and the config is deployed
+# even when the app install fails.
+setup_kaku() {
+    if [[ "$OS" != "Darwin" ]]; then
+        log_info "Skipping Kaku: macOS only"
+        return 0
+    fi
+
+    install_kaku || log_warn "Kaku is not installed; the config is still deployed"
+    setup_kaku_config
 }
 
 # ------------------------------------------------------------
@@ -1763,6 +1780,7 @@ main() {
     # ghostty.config and kaku.lua set font-family = Maple Mono NF CN
     install_terminal_fonts || log_warn "Some fonts failed to install (non-critical)"
     setup_ghostty_config
+    setup_kaku
     link_fd_alias
 
     log_info "========== Done =========="
